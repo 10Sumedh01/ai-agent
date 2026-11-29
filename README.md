@@ -143,7 +143,8 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-`backend/requirements.txt` is the single dependency manifest.
+`backend/requirements.txt` is the single dependency manifest. It installs the
+CPU-only PyTorch wheel used for embeddings; a CUDA-capable GPU is not required.
 
 Edit `backend/.env` and set:
 
