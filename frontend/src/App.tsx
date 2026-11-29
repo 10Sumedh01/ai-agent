@@ -9,12 +9,16 @@ import {
   Menu,
   MessageSquare,
   MoreHorizontal,
+  Moon,
   Paperclip,
   Plus,
   RefreshCw,
   Send,
+  ShieldCheck,
+  Settings2,
   Sparkles,
   Square,
+  Sun,
   Trash2,
   Upload,
   X,
@@ -27,12 +31,47 @@ import type {
   ConversationDetail,
   DocumentRecord,
   Message,
+  ModelSettings,
   Source,
   TokenResponse,
   User,
 } from "./types";
+import ProviderSettingsPage from "./features/settings/ProviderSettingsPage";
+import AdminPage from "./features/admin/AdminPage";
 
-type View = "chat" | "documents";
+type View = "chat" | "documents" | "settings" | "admin";
+type Theme = "light" | "dark";
+const ACCESS_TOKEN_STORAGE_KEY = "orbit-access-token";
+
+function getStoredAccessToken(): string | null {
+  try {
+    return window.sessionStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function persistAccessToken(token: string | null) {
+  try {
+    if (token) {
+      window.sessionStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Authentication still works for the current page when storage is unavailable.
+  }
+}
+
+function getInitialTheme(): Theme {
+  try {
+    const savedTheme = window.localStorage.getItem("orbit-theme");
+    if (savedTheme === "light" || savedTheme === "dark") return savedTheme;
+  } catch {
+    // Theme selection still works for the current session when storage is unavailable.
+  }
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
 
 function isTokenResponse(value: User | TokenResponse): value is TokenResponse {
   return "access_token" in value;
@@ -51,14 +90,35 @@ function displayError(error: unknown) {
   return "Something went wrong. Check your connection and try again.";
 }
 
+function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
+  const nextTheme = theme === "dark" ? "light" : "dark";
+  return (
+    <button
+      className="theme-toggle"
+      type="button"
+      aria-label={`Switch to ${nextTheme} mode`}
+      aria-pressed={theme === "dark"}
+      title={`Switch to ${nextTheme} mode`}
+      onClick={onToggle}
+    >
+      {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+    </button>
+  );
+}
+
 function App() {
-  const [token, setToken] = useState<string | null>(null);
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [token, setToken] = useState<string | null>(getStoredAccessToken);
+  const [sessionLoading, setSessionLoading] = useState(() => token !== null);
   const [user, setUser] = useState<User | null>(null);
   const [view, setView] = useState<View>("chat");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<ConversationDetail | null>(null);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [tools, setTools] = useState<AgentTool[]>([]);
+  const [modelSettings, setModelSettings] = useState<ModelSettings | null>(null);
+  const [loadingModelSettings, setLoadingModelSettings] = useState(false);
+  const [modelSettingsError, setModelSettingsError] = useState("");
   const [messageText, setMessageText] = useState("");
   const [authError, setAuthError] = useState("");
   const [error, setError] = useState("");
@@ -86,13 +146,26 @@ function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("orbit-theme", theme);
+    } catch {
+      // Theme selection remains active until the page is closed.
+    }
+  }, [theme]);
+
   const expireSession = useCallback(() => {
     abortRef.current?.abort();
+    persistAccessToken(null);
     setToken(null);
+    setSessionLoading(false);
     setUser(null);
     setConversation(null);
     setConversations([]);
     setDocuments([]);
+    setModelSettings(null);
+    setModelSettingsError("");
     setError("Your session expired. Please sign in again.");
   }, []);
 
@@ -122,21 +195,51 @@ function App() {
   useEffect(() => {
     if (!token) return;
     let active = true;
-    Promise.all([api.me(token), api.conversations(token), api.documents(token), api.tools(token)])
-      .then(([profile, chats, files, availableTools]) => {
+    setLoadingModelSettings(true);
+    api.modelSettings(token)
+      .then((settings) => {
+        if (active) {
+          setModelSettings(settings);
+          setModelSettingsError("");
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setModelSettingsError(displayError(cause));
+          setError(displayError(cause));
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingModelSettings(false);
+      });
+    const profileRequest = api.me(token).then((profile) => {
+      if (!active) return;
+      setUser(profile);
+    });
+    const workspaceRequest = Promise.all([
+      api.conversations(token),
+      api.documents(token),
+      api.tools(token),
+    ]).then(([chats, files, availableTools]) => {
+      if (!active) return;
+      setConversations(chats);
+      setConversationOffset(chats.length);
+      setHasMoreConversations(chats.length === 50);
+      setDocuments(files);
+      setDocumentOffset(files.length);
+      setHasMoreDocuments(files.length === 50);
+      setTools(availableTools);
+    });
+    Promise.all([profileRequest, workspaceRequest])
+      .then(() => {
         if (!active) return;
-        setUser(profile);
-        setConversations(chats);
-        setConversationOffset(chats.length);
-        setHasMoreConversations(chats.length === 50);
-        setDocuments(files);
-        setDocumentOffset(files.length);
-        setHasMoreDocuments(files.length === 50);
-        setTools(availableTools);
         setError("");
       })
       .catch((cause: unknown) => {
         if (active) setError(displayError(cause));
+      })
+      .finally(() => {
+        if (active) setSessionLoading(false);
       });
     return () => {
       active = false;
@@ -183,6 +286,8 @@ function App() {
       } else {
         accessToken = (await api.login(authEmail.trim(), authPassword)).access_token;
       }
+      persistAccessToken(accessToken);
+      setSessionLoading(true);
       setToken(accessToken);
       setAuthPassword("");
     } catch (cause) {
@@ -201,13 +306,18 @@ function App() {
       }
     }
     abortRef.current?.abort();
+    persistAccessToken(null);
     setToken(null);
+    setSessionLoading(false);
     setUser(null);
     setConversation(null);
     setSelectedConversationId(null);
     setConversations([]);
     setDocuments([]);
+    setModelSettings(null);
+    setModelSettingsError("");
     setMessageText("");
+    setError("");
   }
 
   async function createConversation() {
@@ -394,6 +504,29 @@ function App() {
     }
   }
 
+  if (token && !user) {
+    return (
+      <main className="session-restore">
+        <section className="auth-form">
+          {sessionLoading ? (
+            <p role="status">Restoring your workspace…</p>
+          ) : (
+            <>
+              <h2>Couldn’t restore your workspace</h2>
+              <p className="auth-subtitle" role="alert">{error || "Check your connection and try again."}</p>
+              <button className="button button-primary auth-submit" type="button" onClick={() => window.location.reload()}>
+                Try again
+              </button>
+              <button className="session-signout" type="button" onClick={() => void signOut()}>
+                Sign in again
+              </button>
+            </>
+          )}
+        </section>
+      </main>
+    );
+  }
+
   if (!token) {
     return (
       <main className="auth-page">
@@ -412,7 +545,7 @@ function App() {
           <div className="auth-visual-footer">Private by design <span>·</span> Made for curious minds</div>
         </section>
         <section className="auth-panel">
-          <div className="auth-topline">AI workspace <span className="online-dot" /> Online</div>
+          <div className="auth-topline">AI workspace <ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === "dark" ? "light" : "dark")} /></div>
           <form className="auth-form" onSubmit={handleAuth}>
             <div className="auth-mobile-brand"><span className="brand-mark"><Sparkles size={17} /></span> orbit</div>
             <span className="auth-kicker">{authMode === "login" ? "WELCOME BACK" : "A FRESH START"}</span>
@@ -461,6 +594,14 @@ function App() {
             <FileText size={17} /> Documents
             {documents.some((item) => item.status === "processing") && <span className="nav-indicator" />}
           </button>
+          <button className={view === "settings" ? "nav-item active" : "nav-item"} onClick={() => { setView("settings"); setSidebarOpen(false); }}>
+            <Settings2 size={17} /> Model settings
+          </button>
+          {user?.role === "admin" && (
+            <button className={view === "admin" ? "nav-item active" : "nav-item"} onClick={() => { setView("admin"); setSidebarOpen(false); }}>
+              <ShieldCheck size={17} /> Admin panel
+            </button>
+          )}
         </nav>
 
         {view === "chat" && (
@@ -519,9 +660,10 @@ function App() {
       <main className="main-panel">
         <header className="topbar">
           <button className="icon-button menu-button" aria-label="Open sidebar" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button>
-          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{view === "chat" ? "Chat" : "Documents"}</strong></div>
+          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{view === "chat" ? "Chat" : view === "documents" ? "Documents" : view === "settings" ? "Model settings" : "Admin panel"}</strong></div>
           <div className="topbar-right">
-            <span className="status-pill"><span /> All systems ready</span>
+            {view === "chat" && modelSettings && <span className="model-indicator">{modelSettings.provider === "ollama" ? "Ollama" : "Groq"} · {modelSettings.model}</span>}
+            <ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === "dark" ? "light" : "dark")} />
             <button className="avatar top-avatar" aria-label="Account">{(user?.email[0] ?? "U").toUpperCase()}</button>
           </div>
         </header>
@@ -573,6 +715,16 @@ function App() {
             </div>
             <p className="tool-hint">Calculator availability is shown above. Document search needs “Use documents” in chat; web search depends on the server’s configuration.</p>
           </section>
+        ) : view === "settings" ? (
+          <ProviderSettingsPage
+            token={token}
+            settings={modelSettings}
+            loading={loadingModelSettings}
+            loadError={modelSettingsError}
+            onSettingsChange={setModelSettings}
+          />
+        ) : view === "admin" && user?.role === "admin" ? (
+          <AdminPage token={token} currentUserId={user.id} />
         ) : (
           <section className={`chat-workspace ${isEmptyChat ? "chat-empty" : ""}`}>
             <div className="chat-scroll-area">

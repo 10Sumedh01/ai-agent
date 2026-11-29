@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api, setUnauthorizedHandler, streamMessage } from "./client";
+import { API_BASE_URL, ApiError, api, setUnauthorizedHandler, streamMessage } from "./client";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -47,6 +47,52 @@ describe("API client", () => {
       requestId: "req-123",
       fields: [{ field: "content", code: "too_long" }],
     } satisfies Partial<ApiError>);
+  });
+
+  it("saves per-user model settings through the typed authenticated API", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({
+        provider: "groq",
+        model: "llama-3.3-70b-versatile",
+        api_key_configured: true,
+        user_api_key_configured: true,
+        ollama_available: false,
+        ollama_models: [],
+      }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.updateModelSettings("account-token", {
+      provider: "groq",
+      model: "llama-3.3-70b-versatile",
+      api_key: "test-secret",
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/model-settings`,
+      expect.objectContaining({ method: "PUT" }),
+    );
+    const [, options] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(new Headers(options.headers).get("Authorization")).toBe("Bearer account-token");
+    expect(options.body).toBe(JSON.stringify({
+      provider: "groq",
+      model: "llama-3.3-70b-versatile",
+      api_key: "test-secret",
+    }));
+  });
+
+  it("removes a personal Groq key through the no-content endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.removeGroqApiKey("account-token")).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/model-settings/groq-key`,
+      expect.objectContaining({ method: "DELETE" }),
+    );
   });
 
   it("parses SSE events split across arbitrary network chunks", async () => {

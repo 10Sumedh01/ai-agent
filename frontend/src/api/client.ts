@@ -1,10 +1,16 @@
 import type {
   AgentTool,
+  AdminOverview,
+  AdminUser,
+  AdminUserUpdate,
   ChatRequest,
   Conversation,
   ConversationDetail,
   DocumentRecord,
   Message,
+  ReadinessStatus,
+  ModelSettings,
+  ModelSettingsUpdate,
   TokenResponse,
   User,
 } from "../types";
@@ -153,6 +159,39 @@ export const api = {
   },
   tools(token: string) {
     return request<AgentTool[]>("/agents/tools", { token });
+  },
+  adminOverview(token: string) {
+    return request<AdminOverview>("/admin/overview", { token });
+  },
+  adminUsers(token: string, offset = 0) {
+    return request<AdminUser[]>(`/admin/users?limit=100&offset=${offset}`, { token });
+  },
+  updateAdminUser(token: string, userId: string, payload: AdminUserUpdate) {
+    return request<AdminUser>(`/admin/users/${userId}`, {
+      method: "PATCH",
+      token,
+      json: payload,
+    });
+  },
+  async readiness() {
+    const response = await fetch(`${API_BASE_URL}/health/ready`);
+    if (!response.ok && response.status !== 503) {
+      throw await errorFromResponse(response);
+    }
+    return (await response.json()) as ReadinessStatus;
+  },
+  modelSettings(token: string) {
+    return request<ModelSettings>("/model-settings", { token });
+  },
+  updateModelSettings(token: string, payload: ModelSettingsUpdate) {
+    return request<ModelSettings>("/model-settings", {
+      method: "PUT",
+      token,
+      json: payload,
+    });
+  },
+  removeGroqApiKey(token: string) {
+    return request<void>("/model-settings/groq-key", { method: "DELETE", token });
   },
 };
 

@@ -1,6 +1,27 @@
 export interface User {
   id: string;
   email: string;
+  role: "user" | "admin";
+  is_active: boolean;
+}
+
+export interface AdminUser extends User {
+  created_at: string;
+  is_bootstrap_admin: boolean;
+}
+
+export interface AdminOverview {
+  user_count: number;
+  active_user_count: number;
+  admin_count: number;
+  server_groq_key_configured: boolean;
+  ollama_available: boolean;
+  ollama_models: string[];
+}
+
+export interface ReadinessStatus {
+  status: "ready" | "not_ready";
+  dependencies: Record<string, "ok" | "unavailable">;
 }
 
 export interface TokenResponse {
@@ -55,6 +76,28 @@ export interface AgentTool {
   available: boolean;
   request_flag: string | null;
   reason: string | null;
+}
+
+export type ModelProvider = "groq" | "ollama";
+
+export interface ModelSettings {
+  provider: ModelProvider;
+  model: string;
+  api_key_configured: boolean;
+  user_api_key_configured: boolean;
+  ollama_available: boolean;
+  ollama_models: string[];
+}
+
+export interface ModelSettingsUpdate {
+  provider: ModelProvider;
+  model: string;
+  api_key?: string;
+}
+
+export interface AdminUserUpdate {
+  role?: "user" | "admin";
+  is_active?: boolean;
 }
 
 export interface ChatRequest {
