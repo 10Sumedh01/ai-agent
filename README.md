@@ -183,6 +183,11 @@ retain their original file so they can be retried.
 
 Open `http://localhost:8000/docs`.
 
+`GET /health/live` reports whether the API process is running. Use
+`GET /health/ready` before routing traffic; it verifies PostgreSQL, Redis, and
+the Qdrant collection and returns `503` with dependency statuses if any check
+fails. The legacy `/health` path remains a liveness alias.
+
 ## Try the API
 
 Register a user:

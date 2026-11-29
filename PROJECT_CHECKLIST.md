@@ -88,7 +88,7 @@ large model/runtime packages.
 
 ## Priority 5 — Improve operational readiness
 
-- [ ] Separate liveness from readiness; readiness should verify required
+- [x] Separate liveness from readiness; readiness should verify required
   dependencies such as PostgreSQL and Qdrant.
 - [ ] Add pagination and limits to conversation and document listing endpoints.
 - [ ] Document rate-limit behavior when Redis is unavailable and decide whether
