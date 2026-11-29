@@ -21,7 +21,7 @@ design choices change.
   report which tools are enabled.
 - [x] Add focused tests for tool invocation, the tool-call limit, API opt-in,
   citation responses, and the streaming-mode boundary.
-- [ ] Add tests for calculator limits, document-search tenant isolation,
+- [x] Add tests for calculator limits, document-search tenant isolation,
   optional web search, and tool/LLM failures.
 
 **Suggested approach:** keep the existing direct RAG path as a simple mode and
