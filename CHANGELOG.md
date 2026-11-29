@@ -4,6 +4,25 @@ This file records meaningful project changes, why they were made, and any code
 that was removed. Add new entries at the top and state `None` when a change
 removes no code. Git history remains the source for exact line-by-line diffs.
 
+## 2026-11-29 — Document future Ollama and BYOK UI requirements
+
+**What changed**
+
+- Updated `FRONTEND_DEVELOPMENT.md` with planned Ollama and supported cloud
+  provider behavior, credential safety requirements, and acceptance criteria.
+- Specified both an in-app Ollama setup guide and a maintained
+  `docs/OLLAMA_SETUP.md` for when provider support is implemented.
+
+**Why**
+
+Provider selection spans the API, credential handling, and UI. Documenting the
+intended experience now helps implement them together without suggesting that
+Ollama or user-supplied keys already work.
+
+**Code removed**
+
+None.
+
 ## 2026-11-29 — Use CPU-only PyTorch for backend installs
 
 **What changed**
