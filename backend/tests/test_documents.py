@@ -429,6 +429,7 @@ async def test_rag_stream_sends_sources_first(client, make_user, fake_llm):
     events = parse_sse(r.text)
     assert events[0][0] == "sources"
     assert events[0][1]["sources"][0]["filename"] == "orion.txt"
+    assert events[0][1]["sources"][0]["kind"] == "document"
     assert events[-1][0] == "done"
  
     conv = (await client.get(f"/conversations/{cid}", headers=h)).json()
