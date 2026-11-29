@@ -46,6 +46,22 @@ are ready but require request-level opt-in.
 
 None.
 
+## 2026-11-29 — Agent tool safety tests
+
+**What changed**
+
+- Added tests for calculator input/result bounds, per-user/document-scoped
+  search binding, optional Tavily tool registration, and agent model/tool errors.
+
+**Why**
+
+The orchestration relies on safe tool boundaries and optional integrations; the
+tests lock down those behaviors and guard against accidentally broadening access.
+
+**Code removed**
+
+None.
+
 ## 2026-11-29 — Backend enhancement checklist
 
 **What changed**
