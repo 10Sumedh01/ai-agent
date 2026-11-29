@@ -90,7 +90,7 @@ large model/runtime packages.
 
 - [x] Separate liveness from readiness; readiness should verify required
   dependencies such as PostgreSQL and Qdrant.
-- [ ] Add pagination and limits to conversation and document listing endpoints.
+- [x] Add pagination and limits to conversation and document listing endpoints.
 - [ ] Document rate-limit behavior when Redis is unavailable and decide whether
   fail-open behavior is appropriate for the deployment.
 - [ ] Add structured request logging and non-sensitive operational metrics for

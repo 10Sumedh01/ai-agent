@@ -4,7 +4,7 @@ import uuid
 from pathlib import Path
 
 from arq.connections import ArqRedis
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from qdrant_client import AsyncQdrantClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -146,10 +146,16 @@ async def retry_document_ingestion(
 
 @router.get("", response_model=list[DocumentOut])
 async def list_documents(
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
     result = await db.scalars(
-        select(Document).where(Document.user_id == user.id).order_by(Document.created_at.desc())
+        select(Document)
+        .where(Document.user_id == user.id)
+        .order_by(Document.created_at.desc(), Document.id.desc())
+        .limit(limit)
+        .offset(offset)
     )
     return result.all()
 

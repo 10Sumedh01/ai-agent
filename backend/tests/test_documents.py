@@ -299,6 +299,26 @@ async def test_documents_are_private(client, make_user):
     assert len((await client.get("/documents", headers=alice)).json()) == 1
  
  
+async def test_document_list_paginates_with_stable_offsets(client, make_user):
+    headers = await make_user()
+    created_ids = []
+    for index in range(3):
+        doc = await upload_ready(client, headers, f"page-{index}.txt", f"Document {index}")
+        created_ids.append(doc["id"])
+
+    first_page = await client.get("/documents?limit=2", headers=headers)
+    second_page = await client.get("/documents?limit=2&offset=2", headers=headers)
+
+    first_ids = [item["id"] for item in first_page.json()]
+    second_ids = [item["id"] for item in second_page.json()]
+    assert len(first_ids) == 2
+    assert len(second_ids) == 1
+    assert set(first_ids).isdisjoint(second_ids)
+    assert set(first_ids + second_ids) == set(created_ids)
+    assert (await client.get("/documents?limit=101", headers=headers)).status_code == 422
+    assert (await client.get("/documents?offset=-1", headers=headers)).status_code == 422
+
+
 async def test_delete_removes_row_and_vectors(client, make_user, fake_qdrant):
     h = await make_user()
     doc = await upload_ready(client, h, "orion.txt", ORION)

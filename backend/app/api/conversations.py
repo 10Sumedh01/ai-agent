@@ -4,7 +4,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
@@ -124,12 +124,16 @@ async def create_conversation(
 
 @router.get("", response_model=list[ConversationOut])
 async def list_conversations(
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
     result = await db.scalars(
         select(Conversation)
         .where(Conversation.user_id == user.id)
-        .order_by(Conversation.created_at.desc())
+        .order_by(Conversation.created_at.desc(), Conversation.id.desc())
+        .limit(limit)
+        .offset(offset)
     )
     return result.all()
 
