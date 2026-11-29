@@ -38,8 +38,10 @@ FastAPI routes
   |-- /auth              register, login, current user
   |-- /conversations     CRUD for conversations
   |-- /messages          normal and SSE chat responses
+  |-- /documents         upload, status, retry, and deletion
+  |-- /agents/tools      report available agent tools
   |
-  +--> Redis             chat rate limits
+  +--> Redis             chat rate limits and durable ARQ jobs
   |
   +--> PostgreSQL        users, conversations, messages, document metadata
   |
@@ -47,7 +49,13 @@ FastAPI routes
   |
   +--> LangChain Groq    generated chat replies / tool selection
 
-PostgreSQL and Redis (and optional Qdrant) can be started with Docker Compose.
+ARQ ingestion worker
+  |-- reads original uploads from the shared local storage directory
+  |-- embeds and indexes chunks in Qdrant
+  +-- updates document status in PostgreSQL
+
+PostgreSQL, Redis, and Qdrant can be started with Docker Compose. Run the API
+and ARQ worker as separate processes.
 ```
 
 Key implementation areas:
@@ -63,6 +71,8 @@ Key implementation areas:
 | Async database session | `backend/app/db/session.py` |
 | Chat persistence and title logic | `backend/app/services/chat.py` |
 | Groq/LangChain integration | `backend/app/services/llm.py` |
+| Durable document ingestion | `backend/app/services/ingest.py`, `backend/app/worker.py` |
+| Original upload storage | `backend/app/services/storage.py` |
 | API schemas | `backend/app/schemas/` |
 | Configuration | `backend/app/core/config.py`, `backend/.env.example` |
 | Database migration | `backend/alembic/versions/20ed86073f53_initial_schema.py` |
@@ -141,6 +151,11 @@ REDIS_URL=redis://localhost:6379/0
 QDRANT_URL=http://localhost:6333
 ```
 
+Uploaded originals are stored under `backend/data/documents` by default; this
+directory is persistent on the host and ignored by Git. If you change
+`DOCUMENT_STORAGE_PATH`, make sure the API and worker use the same persistent
+directory. Docker Compose keeps Redis jobs in an AOF-backed named volume.
+
 Apply the migration:
 
 ```bash
@@ -152,6 +167,17 @@ Start the API:
 ```bash
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
+
+Start the ingestion worker in a second terminal, from `backend` with the same
+virtual environment active:
+
+```bash
+arq app.worker.WorkerSettings
+```
+
+The worker loads the embedding model and re-enqueues documents left in
+`processing` when it starts. ARQ retries transient job failures; failed uploads
+retain their original file so they can be retried.
 
 Open `http://localhost:8000/docs`.
 
@@ -242,11 +268,39 @@ Authenticated clients can inspect tool availability with `GET /agents/tools`.
 The response explains that document search requires `use_documents: true` and
 whether web search is disabled because `TAVILY_API_KEY` is not configured.
 
+Upload a PDF, TXT, or Markdown file:
+
+```bash
+curl -X POST http://localhost:8000/documents \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@report.pdf"
+```
+
+The API returns `202 Accepted` with a document ID. Poll
+`GET /documents/<document-id>` until its status is `ready` or `failed`. Retry a
+failed ingestion with:
+
+```bash
+curl -X POST "http://localhost:8000/documents/<document-id>/retry" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+The original is kept for retries and removed when the document is deleted.
+The worker re-enqueues documents left in `processing` when it starts. Deletion
+marks the document as `deleting` before cleanup, so queued jobs skip it and
+already-running jobs remove any vectors they finish writing. If deletion is
+interrupted, retry the same `DELETE /documents/<document-id>` request.
+
+Document retrieval is opt-in with `"use_documents": true` on chat requests.
+Returned citations are included in the response and persisted with the assistant
+message. Agent mode can use document search when both `use_agent` and
+`use_documents` are enabled.
+
 ## Tests
 
 The test suite creates an isolated `agent_test` PostgreSQL database and replaces
-the real LLM and Redis dependencies with deterministic fakes. Create the database
-before the first test run:
+the real LLM, Redis, Qdrant, and ingestion queue with deterministic fakes. Create
+the database before the first test run:
 
 ```bash
 docker exec ai-agent-postgres-1 psql -U agent -d postgres \
@@ -268,6 +322,9 @@ Tests cover:
 - Chat history, title generation, normal replies, and SSE streaming
 - Redis rate limiting and expected 429 responses
 - LLM and streaming error behavior
+- Document upload, extraction errors, retry, ownership, deletion, and RAG citations
+- Idempotent vector indexing, worker recovery, transient job retries, and
+  deletion during ingestion
 
 ## How to approach this project
 
@@ -295,6 +352,9 @@ Tests cover:
 8. **Run and extend the tests.** First read `conftest.py` to understand
    dependency overrides. Then change a requirement and add the smallest failing
    test before modifying code.
+9. **Trace durable ingestion.** Follow an upload through local file storage,
+   the ARQ job, the worker, vector indexing, and the final database status. Then
+   inspect retry and deletion races.
 
 ## Good learning exercises
 
@@ -335,3 +395,8 @@ For the first pass, read in this order:
 - Live Groq calls require network access and a valid API key.
 - The test suite uses fakes, so it can verify application behavior without a
   real provider or Redis server.
+- PDF ingestion extracts embedded text only; scanned or image-only PDFs need
+  OCR, which is not implemented. Original files use local shared storage, so a
+  multi-host deployment must provide a shared persistent volume or object
+  storage. The worker recovers stale `processing` rows at startup; it does not
+  continuously poll for newly stale jobs.
