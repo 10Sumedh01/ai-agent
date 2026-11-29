@@ -2,6 +2,8 @@ import json
 import uuid
 from types import SimpleNamespace
 
+from redis.exceptions import RedisError
+
 from app.api import conversations as conversations_api, rate_limit
 from app.core.config import settings
 from app.services.llm import SYSTEM_PROMPT
@@ -270,4 +272,25 @@ async def test_rate_limit_returns_429_per_user(client, make_user, monkeypatch):
 
     r = await client.post(f"/conversations/{b_cid}/messages", json={"content": "hi"}, headers=bob)
     assert r.status_code == 201  # bob has his own budget
+
+
+async def test_chat_rate_limit_fails_closed_when_redis_is_unavailable(
+    client, make_user, fake_redis, monkeypatch
+):
+    def fail_pipeline(*args, **kwargs):
+        raise RedisError("redis is down")
+
+    headers = await make_user()
+    cid = await new_conversation(client, headers)
+    monkeypatch.setattr(settings, "rate_limit_fail_open", False)
+    monkeypatch.setattr(fake_redis, "pipeline", fail_pipeline)
+
+    response = await client.post(
+        f"/conversations/{cid}/messages",
+        json={"content": "Hello"},
+        headers=headers,
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Rate limiting temporarily unavailable"
     

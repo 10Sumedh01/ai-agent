@@ -86,12 +86,16 @@ the only remaining dependency list. The existing `ai-agent` virtualenv passes
 `pip check`; a fresh full install was not tested because the manifest includes
 large model/runtime packages.
 
+**Rate-limit decision:** Redis failures are fail-closed by default for chat and
+authentication, returning `503`. `RATE_LIMIT_FAIL_OPEN=true` is an explicit
+development-only escape hatch; public deployments should keep it disabled.
+
 ## Priority 5 — Improve operational readiness
 
 - [x] Separate liveness from readiness; readiness should verify required
   dependencies such as PostgreSQL and Qdrant.
 - [x] Add pagination and limits to conversation and document listing endpoints.
-- [ ] Document rate-limit behavior when Redis is unavailable and decide whether
+- [x] Document rate-limit behavior when Redis is unavailable and decide whether
   fail-open behavior is appropriate for the deployment.
 - [ ] Add structured request logging and non-sensitive operational metrics for
   ingestion duration, failures, retries, and LLM calls.

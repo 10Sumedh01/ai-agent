@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     chat_rate_limit_per_minute: int = 10
     auth_login_rate_limit_per_minute: int = Field(default=10, ge=1)
     auth_register_rate_limit_per_minute: int = Field(default=5, ge=1)
+    rate_limit_fail_open: bool = False
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     qdrant_collection: str = "documents"
     chunk_size: int = 1000
