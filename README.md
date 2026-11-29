@@ -24,8 +24,10 @@ and can be checked out independently.
 - Optional agent tool use for calculations, document search, and web search
 - Dependency injection and focused tests with HTTPX ASGITransport
 
-The project currently has a backend API, not a browser or mobile UI. Swagger UI
-is available at `http://localhost:8000/docs` when the server is running.
+The repository includes a React browser application in `frontend/` alongside
+the backend API. Swagger UI is available at `http://localhost:8000/docs` when
+the server is running. See [FRONTEND_DEVELOPMENT.md](FRONTEND_DEVELOPMENT.md)
+for the frontend handoff brief and current API contracts.
 
 ## Architecture
 
@@ -190,6 +192,28 @@ The worker loads the embedding model and re-enqueues documents left in
 retain their original file so they can be retried.
 
 Open `http://localhost:8000/docs`.
+
+## Run the frontend
+
+In a separate terminal from the repository root, allow the Vite development
+server to call the API by adding its exact origin to `backend/.env`, then
+restart the API:
+
+```dotenv
+CORS_ALLOWED_ORIGINS='["http://localhost:5173"]'
+```
+
+Install and start the React app:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. The API URL defaults to `http://localhost:8000`;
+override it in `frontend/.env.local` with `VITE_API_BASE_URL` when needed. Run
+the frontend checks with `npm test` and `npm run build`.
 
 `GET /health/live` reports whether the API process is running. Use
 `GET /health/ready` before routing traffic; it verifies PostgreSQL, Redis, and
