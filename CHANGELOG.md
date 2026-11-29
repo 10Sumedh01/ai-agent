@@ -23,6 +23,24 @@ allowed dependency versions to drift.
 Removed the duplicate root `requirements.txt`; package pins remain in
 `backend/requirements.txt`.
 
+## 2026-11-29 — Add readiness checks
+
+**What changed**
+
+- Added `/health/live` and `/health/ready`; readiness checks PostgreSQL, Redis,
+  and the configured Qdrant collection.
+- Kept `/health` as a compatibility alias for liveness.
+- Added tests for healthy readiness and an unavailable Redis dependency.
+
+**Why**
+
+Orchestrators need to distinguish a running process from one able to serve
+requests that depend on the database, queue/rate limiter, and vector store.
+
+**Code removed**
+
+None.
+
 ## 2026-11-29 — Recoverable document ingestion
 
 **What changed**
