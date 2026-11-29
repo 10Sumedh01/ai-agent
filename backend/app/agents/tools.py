@@ -132,6 +132,8 @@ def build_tools(
     embedder: Embedder,
     qdrant: AsyncQdrantClient,
     citations: CitationRegistry,
+    include_document_search: bool = True,
+    document_ids: list[uuid.UUID] | None = None,
 ) -> list[BaseTool]:
     @tool(response_format="content_and_artifact")
     async def search_documents(query: str) -> tuple[str, list[dict]]:
@@ -140,7 +142,13 @@ def build_tools(
         specific query: resolve pronouns like "it" or "that project" from the
         conversation first. Cite the passages you use by their [n] label."""
         try:
-            hits = await retrieve(embedder, qdrant, user_id=user_id, query=query)
+            hits = await retrieve(
+                embedder,
+                qdrant,
+                user_id=user_id,
+                query=query,
+                document_ids=document_ids,
+            )
         except Exception:
             logger.exception("search_documents failed")
             return "Error: document search is unavailable right now.", []
@@ -166,7 +174,9 @@ def build_tools(
             blocks.append(f"[{src['index']}] ({where})\n{h.text}")
         return "\n\n".join(blocks), found
 
-    tools: list[BaseTool] = [calculator, search_documents]
+    tools: list[BaseTool] = [calculator]
+    if include_document_search:
+        tools.append(search_documents)
 
     if settings.tavily_api_key:
         from tavily import AsyncTavilyClient

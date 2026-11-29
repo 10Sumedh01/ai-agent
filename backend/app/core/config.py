@@ -26,7 +26,8 @@ class Settings(BaseSettings):
     chunk_overlap: int = 150
     rag_top_k: int = 5
     tavily_api_key: str | None = None
-    agent_max_steps: int = 6
+    agent_max_steps: int = Field(default=6, ge=1, le=20)
+    agent_timeout_seconds: int = Field(default=90, ge=1, le=300)
 
 
 settings = Settings()

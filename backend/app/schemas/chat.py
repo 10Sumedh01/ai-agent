@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -18,18 +18,22 @@ class MessageCreate(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)
     ]
     use_documents: bool = False
+    use_agent: bool = False
     # restrict retrieval to these documents; None = all of the user's documents
     document_ids: list[uuid.UUID] | None = Field(default=None, max_length=20)
 
 
 class SourceOut(BaseModel):
     index: int  # the [n] the model cites
-    document_id: uuid.UUID
-    filename: str
-    page: int | None
-    chunk_index: int
+    kind: Literal["document", "web"] = "document"
+    document_id: uuid.UUID | None = None
+    filename: str | None = None
+    page: int | None = None
+    chunk_index: int | None = None
     score: float
     snippet: str
+    url: str | None = None
+    title: str | None = None
 
 
 class MessageOut(BaseModel):
