@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from arq import create_pool
 from arq.connections import RedisSettings
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from qdrant_client import AsyncQdrantClient
@@ -15,7 +16,9 @@ from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import RequestResponseEndpoint
+from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import Response
 
 from app.api import agents, auth, conversations, documents
@@ -47,10 +50,72 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="AI Agent Platform", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
+    expose_headers=["X-Request-ID"],
+)
 app.include_router(auth.router)
 app.include_router(conversations.router)
 app.include_router(documents.router)
 app.include_router(agents.router)
+
+
+def request_id_for(request: Request) -> str:
+    return getattr(request.state, "request_id", "unavailable")
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_error(
+    request: Request, exc: StarletteHTTPException
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail, "request_id": request_id_for(request)},
+        headers=exc.headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    errors = [
+        {
+            "field": ".".join(str(part) for part in error["loc"]),
+            "code": error["type"],
+        }
+        for error in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": "Invalid request",
+            "errors": errors,
+            "request_id": request_id_for(request),
+        },
+    )
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    log_event(
+        logging.getLogger("app.error"),
+        logging.ERROR,
+        "unhandled_api_error",
+        request_id=request_id_for(request),
+        exception_type=type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "Internal server error",
+            "request_id": request_id_for(request),
+        },
+    )
 
 
 @app.get("/metrics", include_in_schema=False)

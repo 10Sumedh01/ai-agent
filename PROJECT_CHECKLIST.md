@@ -99,7 +99,7 @@ development-only escape hatch; public deployments should keep it disabled.
   fail-open behavior is appropriate for the deployment.
 - [x] Add structured request logging and non-sensitive operational metrics for
   ingestion duration, failures, retries, and LLM calls.
-- [ ] Configure production-safe secrets, CORS, and API error responses before
+- [x] Configure production-safe secrets, CORS, and API error responses before
   exposing the service publicly.
 
 ## Completion notes
