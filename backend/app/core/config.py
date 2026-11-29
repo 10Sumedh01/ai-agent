@@ -1,6 +1,7 @@
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import EmailStr, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -8,8 +9,12 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
-    groq_api_key: SecretStr
+    groq_api_key: SecretStr | None = None
     groq_model: str = "openai/gpt-oss-120b"
+    provider_credentials_encryption_key: SecretStr | None = None
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_request_timeout_seconds: float = Field(default=3, gt=0, le=30)
+    admin_emails: list[EmailStr] = Field(default_factory=list)
     database_url: str
     redis_url: str = "redis://localhost:6379/0"
     qdrant_url: str = "http://localhost:6333"
@@ -38,6 +43,22 @@ class Settings(BaseSettings):
         if "*" in origins:
             raise ValueError("CORS origins must be explicit; wildcard origins are not allowed")
         return origins
+
+    @field_validator("ollama_base_url")
+    @classmethod
+    def validate_ollama_base_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.netloc
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+            or parsed.path not in {"", "/"}
+        ):
+            raise ValueError("Ollama base URL must be an HTTP(S) origin")
+        return value.rstrip("/")
 
 
 settings = Settings()

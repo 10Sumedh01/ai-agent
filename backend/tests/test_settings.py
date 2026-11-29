@@ -21,3 +21,12 @@ def test_settings_reject_wildcard_cors_origins():
             jwt_secret="x" * 32,
             cors_allowed_origins=["*"],
         )
+
+
+def test_settings_reject_invalid_ollama_base_urls():
+    with pytest.raises(ValidationError):
+        Settings(
+            database_url="postgresql+asyncpg://localhost/agent",
+            jwt_secret="x" * 32,
+            ollama_base_url="ftp://localhost:11434",
+        )
