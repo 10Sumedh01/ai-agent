@@ -10,11 +10,13 @@ from httpx import ASGITransport, AsyncClient
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import Field
 from qdrant_client import AsyncQdrantClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.agents.checkpoint import get_checkpointer
 from app.core.config import settings
 from app.core.queue import get_ingestion_queue
 from app.core.redis import get_redis
@@ -25,6 +27,7 @@ from app.services.embeddings import get_embedder
 from app.services.ingest import ingest_document_job
 from app.services.llm import get_llm
 from app.services.vectorstore import ensure_collection, get_qdrant
+
 
 TEST_DB_URL = settings.database_url.rsplit("/", 1)[0] + "/agent_test"
 
@@ -107,6 +110,7 @@ async def fake_redis():
 @pytest_asyncio.fixture
 async def client(fake_llm, fake_redis, fake_embedder, fake_qdrant, monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "document_storage_path", tmp_path / "documents")
+    saver = InMemorySaver()
     engine = create_async_engine(TEST_DB_URL, poolclass=NullPool)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
@@ -136,6 +140,7 @@ async def client(fake_llm, fake_redis, fake_embedder, fake_qdrant, monkeypatch, 
     app.dependency_overrides[get_embedder] = lambda: fake_embedder
     app.dependency_overrides[get_qdrant] = lambda: fake_qdrant
     app.dependency_overrides[get_ingestion_queue] = lambda: InlineIngestionQueue()
+    app.dependency_overrides[get_checkpointer] = lambda: saver
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()

@@ -21,7 +21,8 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import Response
 
-from app.api import agents, auth, conversations, documents
+from app.agents.checkpoint import open_checkpointer
+from app.api import agent, agents, auth, conversations, documents
 from app.core.config import settings
 from app.core.observability import (
     HTTP_REQUEST_DURATION,
@@ -40,12 +41,14 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     embedder = await asyncio.to_thread(get_embedder)  # load model once, off the event loop
     await ensure_collection(get_qdrant(), embedder.dim)
+    pool, app.state.checkpointer = await open_checkpointer()
     ingestion_queue = await create_pool(RedisSettings.from_dsn(settings.redis_url))
     app.state.ingestion_queue = ingestion_queue
     try:
         yield
     finally:
         await ingestion_queue.aclose()
+        await pool.close()
         await get_qdrant().close()
 
 
@@ -62,6 +65,7 @@ app.include_router(auth.router)
 app.include_router(conversations.router)
 app.include_router(documents.router)
 app.include_router(agents.router)
+app.include_router(agent.router)
 
 
 def request_id_for(request: Request) -> str:
