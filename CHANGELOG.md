@@ -4,6 +4,45 @@ This file records meaningful project changes, why they were made, and any code
 that was removed. Add new entries at the top and state `None` when a change
 removes no code. Git history remains the source for exact line-by-line diffs.
 
+## 2026-11-29 — Use CPU-only PyTorch for backend installs
+
+**What changed**
+
+- Pinned the CPU PyTorch wheel in `backend/requirements.txt`.
+- Removed CUDA toolkit/bindings, NVIDIA runtime libraries, and Triton from the
+  backend dependency list.
+- Verified a fresh virtual environment can install the manifest, pass
+  `pip check`, and run all 65 backend tests.
+
+**Why**
+
+The application uses sentence-transformers for embeddings and does not require
+a CUDA GPU. The prior frozen dependency list included a multi-gigabyte GPU
+runtime that caused a clean dependency install to exceed the available quota.
+
+**Code removed**
+
+Removed the unused `cuda-*`, `nvidia-*`, and `triton` package pins from
+`backend/requirements.txt`; the CPU-only PyTorch wheel remains for embeddings.
+
+## 2026-11-29 — Keep document citation payloads consistent
+
+**What changed**
+
+- Added the document source kind and nullable web-only fields to direct RAG
+  citations before they are emitted or persisted.
+- Extended the streaming citation test to verify the source kind.
+
+**Why**
+
+The API response schema supplied a default `kind` after persistence, while SSE
+events omitted it. Emitting the same complete citation shape in both paths keeps
+streamed citations and saved conversation history consistent.
+
+**Code removed**
+
+None.
+
 ## 2026-11-29 — Harden API configuration and error responses
 
 **What changed**
