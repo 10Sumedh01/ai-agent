@@ -4,6 +4,25 @@ This file records meaningful project changes, why they were made, and any code
 that was removed. Add new entries at the top and state `None` when a change
 removes no code. Git history remains the source for exact line-by-line diffs.
 
+## 2026-11-29 — Consolidate dependency manifests
+
+**What changed**
+
+- Made `backend/requirements.txt` the sole dependency manifest and removed the
+  redundant root-level copy.
+- Updated the README and checklist to identify the canonical install path.
+
+**Why**
+
+The project runs its Python application from `backend`, and the documented
+setup already installs that manifest. Keeping a second, nearly identical list
+allowed dependency versions to drift.
+
+**Code removed**
+
+Removed the duplicate root `requirements.txt`; package pins remain in
+`backend/requirements.txt`.
+
 ## 2026-11-29 — Recoverable document ingestion
 
 **What changed**
