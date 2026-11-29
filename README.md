@@ -214,8 +214,10 @@ expire.
 Login and registration are rate-limited per client IP to 10 and 5 attempts per
 minute by default. Override these limits with
 `AUTH_LOGIN_RATE_LIMIT_PER_MINUTE` and `AUTH_REGISTER_RATE_LIMIT_PER_MINUTE`.
-If Redis is unavailable, authentication requests are allowed and the limiter
-logs a warning.
+If Redis is unavailable, rate-limited chat and authentication return `503` by
+default rather than bypassing protection. Set `RATE_LIMIT_FAIL_OPEN=true` only
+for development environments that prefer availability over rate-limit
+enforcement; do not enable it on a public deployment.
 
 Use `access_token` from the login response in the following examples:
 

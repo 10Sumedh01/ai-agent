@@ -60,6 +60,26 @@ bounded and stable across pages when creation timestamps match.
 
 None.
 
+## 2026-11-29 — Fail closed when rate limiting is unavailable
+
+**What changed**
+
+- Return `503` for rate-limited chat and authentication when Redis is
+  unavailable, by default.
+- Added `RATE_LIMIT_FAIL_OPEN` as an explicit opt-in for development use and
+  tests for both fail-closed and fail-open behavior.
+- Documented the operational choice.
+
+**Why**
+
+Allowing requests through when Redis is down bypasses brute-force and expensive
+chat protections. Fail-closed is safer for public deployments; a clear opt-in
+preserves development flexibility.
+
+**Code removed**
+
+None.
+
 ## 2026-11-29 — Recoverable document ingestion
 
 **What changed**
