@@ -4,6 +4,31 @@ This file records meaningful project changes, why they were made, and any code
 that was removed. Add new entries at the top and state `None` when a change
 removes no code. Git history remains the source for exact line-by-line diffs.
 
+## 2026-11-29 — Harden API configuration and error responses
+
+**What changed**
+
+- Store Groq and JWT secrets as `SecretStr`; require JWT secrets to be at least
+  32 characters.
+- Added an explicit CORS origin allowlist with wildcard origins rejected and
+  credentials disabled.
+- Added request IDs to HTTP and validation error responses; validation errors
+  expose only field locations and error codes, and unexpected errors return a
+  generic `500` response.
+- Added tests for weak secrets, wildcard CORS, rejected origins, submitted-value
+  redaction, and sanitized internal errors.
+- Documented secret generation, CORS configuration, and error behavior.
+
+**Why**
+
+Secrets should not be accidentally revealed through settings representations,
+browser access should be explicitly allowed, and API failures must not disclose
+submitted values or internal exception messages to clients.
+
+**Code removed**
+
+None.
+
 ## 2026-11-29 — Consolidate dependency manifests
 
 **What changed**

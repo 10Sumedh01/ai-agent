@@ -151,7 +151,15 @@ JWT_SECRET=choose-a-long-random-development-secret
 DATABASE_URL=postgresql+asyncpg://agent:agent@localhost:5432/agent
 REDIS_URL=redis://localhost:6379/0
 QDRANT_URL=http://localhost:6333
+CORS_ALLOWED_ORIGINS=[]
 ```
+
+`JWT_SECRET` must be at least 32 characters. Generate one with
+`python -c 'import secrets; print(secrets.token_urlsafe(32))'` and keep it out
+of version control. `CORS_ALLOWED_ORIGINS` is a JSON array of exact origins,
+for example `'["http://localhost:3000"]'`; wildcard origins are rejected. The
+empty default disables browser cross-origin access until an origin is
+explicitly configured.
 
 Uploaded originals are stored under `backend/data/documents` by default; this
 directory is persistent on the host and ignored by Git. If you change
@@ -194,6 +202,11 @@ are available at the API's `/metrics` endpoint and the worker's
 `WORKER_METRICS_PORT` (default `9101`). Scrape both processes to collect HTTP,
 LLM, and ingestion metrics, and restrict these endpoints to trusted monitoring
 networks.
+
+API errors include a request ID. Validation responses report field locations
+and error codes without returning submitted values; unexpected server errors
+return a generic `500` response while logs record only the exception type.
+HTTP error status codes and headers are preserved.
 
 ## Try the API
 

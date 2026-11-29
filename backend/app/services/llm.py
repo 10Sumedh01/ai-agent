@@ -16,7 +16,7 @@ RAG_INSTRUCTIONS = (
 
 def get_llm() -> ChatGroq:
     return ChatGroq(
-        api_key=settings.groq_api_key,
+        api_key=settings.groq_api_key.get_secret_value(),
         model=settings.groq_model,
         temperature=0.3,
     )
