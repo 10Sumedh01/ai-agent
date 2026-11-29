@@ -238,6 +238,10 @@ Agent mode currently supports the non-streaming endpoint only. Requests with
 implemented. Agent calls are bounded by `AGENT_MAX_STEPS` and
 `AGENT_TIMEOUT_SECONDS`.
 
+Authenticated clients can inspect tool availability with `GET /agents/tools`.
+The response explains that document search requires `use_documents: true` and
+whether web search is disabled because `TAVILY_API_KEY` is not configured.
+
 ## Tests
 
 The test suite creates an isolated `agent_test` PostgreSQL database and replaces

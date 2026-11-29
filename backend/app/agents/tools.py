@@ -17,6 +17,31 @@ from app.services.rag import SNIPPET_CHARS, retrieve
 
 logger = logging.getLogger(__name__)
 
+
+def tool_availability() -> list[dict[str, str | bool | None]]:
+    web_search_enabled = bool(settings.tavily_api_key)
+    return [
+        {
+            "name": "calculator",
+            "available": True,
+            "request_flag": None,
+            "reason": None,
+        },
+        {
+            "name": "search_documents",
+            "available": True,
+            "request_flag": "use_documents",
+            "reason": None,
+        },
+        {
+            "name": "web_search",
+            "available": web_search_enabled,
+            "request_flag": None,
+            "reason": None if web_search_enabled else "TAVILY_API_KEY is not configured",
+        },
+    ]
+
+
 # ---------------------------------------------------------------- calculator
 
 _BINARY = {

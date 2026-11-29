@@ -17,7 +17,7 @@ design choices change.
 - [x] Return and persist citations from document and web-search tool results.
 - [x] Reject agent mode on the streaming endpoint until an agent streaming loop
   is implemented.
-- [ ] Handle missing `TAVILY_API_KEY` clearly: keep web search unavailable and
+- [x] Handle missing `TAVILY_API_KEY` clearly: keep web search unavailable and
   report which tools are enabled.
 - [x] Add focused tests for tool invocation, the tool-call limit, API opt-in,
   citation responses, and the streaming-mode boundary.

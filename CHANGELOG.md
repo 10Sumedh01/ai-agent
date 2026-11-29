@@ -28,6 +28,24 @@ behavior stable while the initial non-streaming orchestration path is exercised.
 
 None. Existing plain chat, direct document RAG, and SSE behavior remain available.
 
+## 2026-11-29 — Agent tool availability
+
+**What changed**
+
+- Added authenticated `GET /agents/tools` to report available tools and their
+  activation requirements.
+- The endpoint explicitly reports when web search is unavailable because
+  `TAVILY_API_KEY` is missing.
+
+**Why**
+
+Clients need to distinguish unavailable optional integrations from tools that
+are ready but require request-level opt-in.
+
+**Code removed**
+
+None.
+
 ## 2026-11-29 — Backend enhancement checklist
 
 **What changed**

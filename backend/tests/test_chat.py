@@ -175,6 +175,23 @@ async def test_agent_mode_is_opt_in_and_persists_response(
     assert fake_llm.calls == []
 
 
+async def test_agent_tools_endpoint_reports_missing_web_search_key(
+    client, make_user, monkeypatch
+):
+    headers = await make_user()
+    monkeypatch.setattr(settings, "tavily_api_key", None)
+
+    response = await client.get("/agents/tools", headers=headers)
+
+    assert response.status_code == 200
+    tools = {item["name"]: item for item in response.json()}
+    assert tools["calculator"]["available"] is True
+    assert tools["search_documents"]["available"] is True
+    assert tools["search_documents"]["request_flag"] == "use_documents"
+    assert tools["web_search"]["available"] is False
+    assert tools["web_search"]["reason"] == "TAVILY_API_KEY is not configured"
+
+
 async def test_stream_rejects_agent_mode_until_agent_streaming_is_supported(
     client, make_user, fake_llm
 ):
