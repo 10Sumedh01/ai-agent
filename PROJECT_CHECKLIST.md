@@ -74,15 +74,17 @@ status, then send a chat request with document retrieval enabled.
 
 ## Priority 4 — Make dependency setup unambiguous
 
-- [ ] Decide whether the root `requirements.txt` or
+- [x] Decide whether the root `requirements.txt` or
   `backend/requirements.txt` is authoritative.
-- [ ] Remove duplication or document how the files are generated and kept in
-  sync.
+- [x] Remove the duplicate manifest; `backend/requirements.txt` is authoritative.
 - [ ] Verify a clean environment can install dependencies and run the test suite
   using the documented command.
 
 **Why:** two dependency manifests can drift and make onboarding or deployments
-install different package sets.
+install different package sets. The backend manifest is authoritative and is
+the only remaining dependency list. The existing `ai-agent` virtualenv passes
+`pip check`; a fresh full install was not tested because the manifest includes
+large model/runtime packages.
 
 ## Priority 5 — Improve operational readiness
 

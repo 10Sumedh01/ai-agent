@@ -141,6 +141,8 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
+`backend/requirements.txt` is the single dependency manifest.
+
 Edit `backend/.env` and set:
 
 ```dotenv
