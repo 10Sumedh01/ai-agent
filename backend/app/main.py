@@ -21,7 +21,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import Response
 
-from app.api import agents, auth, conversations, documents
+from app.api import admin, agents, auth, conversations, documents, model_settings
 from app.core.config import settings
 from app.core.observability import (
     HTTP_REQUEST_DURATION,
@@ -54,7 +54,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allowed_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
     expose_headers=["X-Request-ID"],
 )
@@ -62,6 +62,8 @@ app.include_router(auth.router)
 app.include_router(conversations.router)
 app.include_router(documents.router)
 app.include_router(agents.router)
+app.include_router(model_settings.router)
+app.include_router(admin.router)
 
 
 def request_id_for(request: Request) -> str:
