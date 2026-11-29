@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     tavily_api_key: str | None = None
     agent_max_steps: int = Field(default=6, ge=1, le=20)
     agent_timeout_seconds: int = Field(default=90, ge=1, le=300)
+    worker_metrics_port: int = Field(default=9101, ge=1, le=65535)
 
 
 settings = Settings()

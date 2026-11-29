@@ -6,6 +6,16 @@ async def test_liveness_is_independent_of_dependencies(client):
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+    assert response.headers["x-request-id"]
+
+
+async def test_metrics_endpoint_exposes_process_metrics(client):
+    response = await client.get("/metrics")
+
+    assert response.status_code == 200
+    assert "ai_agent_http_requests_total" in response.text
+    assert "ai_agent_document_ingestion_duration_seconds" in response.text
+    assert "ai_agent_llm_calls_total" in response.text
 
 
 async def test_readiness_checks_required_dependencies(client):

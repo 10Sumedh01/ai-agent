@@ -2,6 +2,7 @@ import asyncio
 
 from arq import create_pool
 from arq.connections import RedisSettings
+from prometheus_client import start_http_server
 
 from app.core.config import settings
 from app.db.session import SessionLocal, engine
@@ -25,9 +26,15 @@ async def on_startup(ctx: dict) -> None:
         await requeue_processing_documents(queue, SessionLocal)
     finally:
         await queue.aclose()
+    ctx["metrics_server"], ctx["metrics_thread"] = start_http_server(
+        settings.worker_metrics_port
+    )
 
 
 async def on_shutdown(ctx: dict) -> None:
+    ctx["metrics_server"].shutdown()
+    ctx["metrics_server"].server_close()
+    ctx["metrics_thread"].join(timeout=2)
     await ctx["qdrant"].close()
     await engine.dispose()
 

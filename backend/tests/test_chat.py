@@ -49,6 +49,8 @@ async def test_send_message_returns_reply_and_persists(client, make_user, fake_l
     ]
     conv = (await client.get(f"/conversations/{cid}", headers=h)).json()
     assert conv["title"] == "Hi there"
+    metrics = await client.get("/metrics")
+    assert 'ai_agent_llm_calls_total{mode="chat",outcome="success"}' in metrics.text
 
 
 async def test_history_is_sent_to_llm(client, make_user, fake_llm):

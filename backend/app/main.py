@@ -1,20 +1,30 @@
 import asyncio
 import logging
+import time
+import uuid
 from contextlib import asynccontextmanager
 
 from arq import create_pool
 from arq.connections import RedisSettings
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from qdrant_client import AsyncQdrantClient
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
 
 from app.api import agents, auth, conversations, documents
 from app.core.config import settings
+from app.core.observability import (
+    HTTP_REQUEST_DURATION,
+    HTTP_REQUESTS,
+    log_event,
+)
 from app.core.redis import get_redis
 from app.db.session import get_db
 from app.services.embeddings import get_embedder
@@ -41,6 +51,44 @@ app.include_router(auth.router)
 app.include_router(conversations.router)
 app.include_router(documents.router)
 app.include_router(agents.router)
+
+
+@app.get("/metrics", include_in_schema=False)
+async def metrics() -> Response:
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.middleware("http")
+async def observe_http_request(
+    request: Request, call_next: RequestResponseEndpoint
+) -> Response:
+    request_id = uuid.uuid4().hex
+    request.state.request_id = request_id
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Request-ID"] = request_id
+        return response
+    finally:
+        duration = time.perf_counter() - started
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        HTTP_REQUESTS.labels(
+            method=request.method, route=route, status=str(status_code)
+        ).inc()
+        HTTP_REQUEST_DURATION.labels(method=request.method, route=route).observe(duration)
+        log_event(
+            logging.getLogger("app.request"),
+            logging.INFO if status_code < 500 else logging.ERROR,
+            "http_request",
+            request_id=request_id,
+            method=request.method,
+            route=route,
+            status_code=status_code,
+            duration_ms=round(duration * 1000, 2),
+        )
+
 
 @app.get("/health/live")
 async def liveness():

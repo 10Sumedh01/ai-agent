@@ -97,7 +97,7 @@ development-only escape hatch; public deployments should keep it disabled.
 - [x] Add pagination and limits to conversation and document listing endpoints.
 - [x] Document rate-limit behavior when Redis is unavailable and decide whether
   fail-open behavior is appropriate for the deployment.
-- [ ] Add structured request logging and non-sensitive operational metrics for
+- [x] Add structured request logging and non-sensitive operational metrics for
   ingestion duration, failures, retries, and LLM calls.
 - [ ] Configure production-safe secrets, CORS, and API error responses before
   exposing the service publicly.
