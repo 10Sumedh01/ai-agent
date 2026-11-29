@@ -211,9 +211,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .composer textarea:focus-visible { outline: 0; }
 .composer-bottom { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid #f0f0f3; padding-top: 8px; }
 .composer-options, .composer-actions { display: flex; align-items: center; gap: 7px; }
+.composer-options { flex-wrap: wrap; }
 .composer-option { display: inline-flex; align-items: center; gap: 5px; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 6px 7px; color: #858895; font-size: 9px; }
 .composer-option:hover, .composer-option.selected { color: #625bc6; background: #f4f3ff; border-color: #eeecfb; }
-.option-hint { color: #a2a4ad; font-size: 9px; }
+.document-picker { display: grid; gap: 8px; padding: 10px 4px 3px; border-top: 1px solid var(--border); }
+.document-picker p { margin: 0; color: var(--text-muted); font-size: 10px; line-height: 1.5; }
+.document-picker-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 112px; overflow: auto; }
+.document-picker-item { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 7px; color: var(--text); background: var(--surface-alt); font-size: 10px; cursor: pointer; }
+.document-picker-item input { width: 14px; height: 14px; margin: 0; accent-color: var(--violet); }
+.document-picker-item span { overflow-wrap: anywhere; }
+.document-picker-open { justify-self: start; border: 0; padding: 0; color: var(--violet); background: transparent; font-size: 10px; font-weight: 600; }
 .keyboard-hint { color: #aaacb6; font-size: 8px; }
 .send-button { width: 31px; height: 30px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; color: white; background: #7168d4; box-shadow: 0 3px 7px #7168d430; }
 .send-button:hover:not(:disabled) { background: #5d54c4; }
@@ -314,7 +321,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
   .keyboard-hint { display: none; }
   .composer-option { padding: 6px 5px; }
   .composer-option span { font-size: 8px; }
-  .option-hint { display: none; }
   .sources-grid { grid-template-columns: 1fr; }
   .documents-page { padding: 27px 15px 20px; }
   .page-heading-row { align-items: flex-start; }

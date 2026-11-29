@@ -6,6 +6,16 @@ import { API_BASE_URL } from "./api/client";
 
 const createdAt = "2026-01-02T03:04:05Z";
 const conversation = { id: "conversation-1", title: "New chat", created_at: createdAt };
+const readyDocument = {
+  id: "document-1",
+  filename: "notes.pdf",
+  content_type: "application/pdf",
+  size_bytes: 1024,
+  status: "ready",
+  chunk_count: 2,
+  error: null,
+  created_at: createdAt,
+};
 
 function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -53,7 +63,9 @@ describe("chat workspace", () => {
   it("signs in, creates a conversation, and renders a streamed answer", async () => {
     const user = userEvent.setup();
     let conversationListRequests = 0;
+    let createdConversations = 0;
     let loginRequests = 0;
+    let streamPayload: Record<string, unknown> | undefined;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input.toString());
       const method = init?.method ?? "GET";
@@ -74,7 +86,7 @@ describe("chat workspace", () => {
         conversationListRequests += 1;
         return jsonResponse(conversationListRequests === 1 ? [] : [conversation]);
       }
-      if (url.pathname === "/documents") return jsonResponse([]);
+      if (url.pathname === "/documents") return jsonResponse([readyDocument]);
       if (url.pathname === "/agents/tools") return jsonResponse([]);
       if (url.pathname === "/model-settings") {
         return jsonResponse({
@@ -86,7 +98,10 @@ describe("chat workspace", () => {
           ollama_models: [],
         });
       }
-      if (url.pathname === "/conversations" && method === "POST") return jsonResponse(conversation, 201);
+      if (url.pathname === "/conversations" && method === "POST") {
+        createdConversations += 1;
+        return jsonResponse(conversation, 201);
+      }
       if (url.pathname === "/conversations/conversation-1" && method === "GET") {
         return jsonResponse({
           ...conversation,
@@ -98,6 +113,7 @@ describe("chat workspace", () => {
         });
       }
       if (url.pathname.endsWith("/messages/stream")) {
+        streamPayload = JSON.parse(String(init?.body));
         return new Response(
           "event: token\ndata: {\"text\":\"A useful answer.\"}\n\nevent: done\ndata: {\"id\":\"message-2\",\"created_at\":\"2026-01-02T03:04:05Z\"}\n\n",
           { status: 200, headers: { "Content-Type": "text/event-stream" } },
@@ -113,14 +129,20 @@ describe("chat workspace", () => {
     await user.click(screen.getByRole("button", { name: "Continue to Orbit" }));
 
     expect(await screen.findByText("Good to see you, learner.")).toBeInTheDocument();
-    const createButtons = screen.getAllByRole("button", { name: "New conversation" });
-    await user.click(createButtons[createButtons.length - 1]);
-
     const composer = await screen.findByRole("textbox", { name: "Message Orbit" });
+    expect(composer).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Use documents" }));
+    await user.click(screen.getByRole("checkbox", { name: "notes.pdf" }));
     await user.type(composer, "Help me think");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
     expect(await screen.findByText("A useful answer.")).toBeInTheDocument();
+    expect(createdConversations).toBe(1);
+    expect(streamPayload).toMatchObject({
+      content: "Help me think",
+      use_documents: true,
+      document_ids: ["document-1"],
+    });
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining("/conversations/conversation-1/messages/stream"),
       expect.objectContaining({ method: "POST" }),

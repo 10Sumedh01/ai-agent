@@ -125,6 +125,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [useDocuments, setUseDocuments] = useState(false);
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<string[]>([]);
   const [useAgent, setUseAgent] = useState(false);
   const [streamText, setStreamText] = useState("");
   const [streamSources, setStreamSources] = useState<Source[]>([]);
@@ -145,6 +146,7 @@ function App() {
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const readyDocuments = documents.filter((document) => document.status === "ready");
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -164,6 +166,8 @@ function App() {
     setConversation(null);
     setConversations([]);
     setDocuments([]);
+    setSelectedDocumentIds([]);
+    setUseDocuments(false);
     setModelSettings(null);
     setModelSettingsError("");
     setError("Your session expired. Please sign in again.");
@@ -314,6 +318,8 @@ function App() {
     setSelectedConversationId(null);
     setConversations([]);
     setDocuments([]);
+    setSelectedDocumentIds([]);
+    setUseDocuments(false);
     setModelSettings(null);
     setModelSettingsError("");
     setMessageText("");
@@ -395,23 +401,32 @@ function App() {
   async function submitMessage(event?: FormEvent) {
     event?.preventDefault();
     const text = messageText.trim();
-    if (!text || !token || !selectedConversationId || busy) return;
-    const targetId = selectedConversationId;
-    const userMessage = messageFromText("user", text);
-    setMessageText("");
+    if (!text || !token || busy) return;
+    let targetId = selectedConversationId;
     setError("");
     setBusy(true);
     setStreamText("");
     setStreamSources([]);
-    setConversation((current) => current ? { ...current, messages: [...current.messages, userMessage] } : current);
-    const payload = {
-      content: text,
-      use_documents: useDocuments,
-      use_agent: useAgent,
-      document_ids: null,
-    };
 
     try {
+      if (!targetId) {
+        const created = await api.createConversation(token);
+        targetId = created.id;
+        setConversations((current) => [created, ...current]);
+        setSelectedConversationId(created.id);
+        setConversation({ ...created, messages: [] });
+      }
+
+      setMessageText("");
+      const userMessage = messageFromText("user", text);
+      setConversation((current) => current ? { ...current, messages: [...current.messages, userMessage] } : current);
+      const payload = {
+        content: text,
+        use_documents: useDocuments,
+        use_agent: useAgent,
+        document_ids: selectedDocumentIds.length ? selectedDocumentIds : null,
+      };
+
       if (useAgent) {
         const answer = await api.sendMessage(token, targetId, payload);
         setConversation((current) => current ? { ...current, messages: [...current.messages, answer] } : current);
@@ -447,12 +462,14 @@ function App() {
       await Promise.all([loadConversations(token), api.conversation(token, targetId).then(setConversation)]);
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(displayError(cause));
-      try {
-        setConversation(await api.conversation(token, targetId));
-        await loadConversations(token);
-      } catch (refreshError) {
-        if (!(refreshError instanceof DOMException && refreshError.name === "AbortError")) {
-          setError(displayError(refreshError));
+      if (targetId) {
+        try {
+          setConversation(await api.conversation(token, targetId));
+          await loadConversations(token);
+        } catch (refreshError) {
+          if (!(refreshError instanceof DOMException && refreshError.name === "AbortError")) {
+            setError(displayError(refreshError));
+          }
         }
       }
     } finally {
@@ -498,6 +515,7 @@ function App() {
     try {
       await api.deleteDocument(token, document.id);
       setDocuments((current) => current.filter((item) => item.id !== document.id));
+      setSelectedDocumentIds((current) => current.filter((id) => id !== document.id));
     } catch (cause) {
       setError(displayError(cause));
       await loadDocuments(token).catch(() => undefined);
@@ -771,7 +789,7 @@ function App() {
               <form className="composer" onSubmit={(event) => void submitMessage(event)}>
                 <textarea
                   aria-label="Message Orbit"
-                  placeholder="Ask anything, or share what's on your mind…"
+                  placeholder={selectedConversationId ? "Ask anything, or share what's on your mind…" : "Write a message to start a new conversation…"}
                   value={messageText}
                   onChange={(event) => setMessageText(event.target.value)}
                   onKeyDown={(event) => {
@@ -781,21 +799,62 @@ function App() {
                     }
                   }}
                   rows={2}
-                  disabled={!selectedConversationId || busy}
+                  disabled={busy}
                 />
                 <div className="composer-bottom">
                   <div className="composer-options">
-                    <button type="button" className={`composer-option ${useDocuments ? "selected" : ""}`} aria-pressed={useDocuments} disabled={busy} onClick={() => setUseDocuments((value) => !value)} title={documents.some((item) => item.status === "ready") ? "Search your ready documents" : "No ready documents yet"}>
+                    <button
+                      type="button"
+                      className={`composer-option ${useDocuments ? "selected" : ""}`}
+                      aria-pressed={useDocuments}
+                      aria-expanded={useDocuments}
+                      aria-controls={useDocuments ? "document-picker" : undefined}
+                      disabled={busy}
+                      onClick={() => setUseDocuments((value) => !value)}
+                      title={readyDocuments.length ? "Search your ready documents" : "No ready documents yet"}
+                    >
                       <Paperclip size={14} /> <span>Use documents</span>
                     </button>
                     <button type="button" className={`composer-option ${useAgent ? "selected" : ""}`} aria-pressed={useAgent} disabled={busy} onClick={() => setUseAgent((value) => !value)} title="Agent mode uses available tools and sends a non-streaming response"><Bot size={14} /> <span>Agent mode</span></button>
-                    {useDocuments && !documents.some((item) => item.status === "ready") && <span className="option-hint">Upload a document to get started</span>}
                   </div>
                   <div className="composer-actions">
                     <span className="keyboard-hint">Shift + Enter for a new line</span>
-                    {busy && !useAgent ? <button className="send-button stop-button" type="button" onClick={cancelStream} aria-label="Stop response"><Square size={14} fill="currentColor" /></button> : busy ? <button className="send-button stop-button" type="button" aria-label="Agent response in progress" disabled><span className="spinner" /></button> : <button className="send-button" type="submit" aria-label="Send message" disabled={!messageText.trim() || !selectedConversationId}><Send size={16} /></button>}
+                    {busy && !useAgent ? <button className="send-button stop-button" type="button" onClick={cancelStream} aria-label="Stop response"><Square size={14} fill="currentColor" /></button> : busy ? <button className="send-button stop-button" type="button" aria-label="Agent response in progress" disabled><span className="spinner" /></button> : <button className="send-button" type="submit" aria-label="Send message" disabled={!messageText.trim()}><Send size={16} /></button>}
                   </div>
                 </div>
+                {useDocuments && (
+                  <div className="document-picker" id="document-picker" role="group" aria-label="Documents to search">
+                    <p>
+                      {readyDocuments.length === 0
+                        ? "No ready documents are available yet."
+                        : selectedDocumentIds.length
+                          ? `${selectedDocumentIds.length} selected. Leave all unchecked to search all ready documents.`
+                          : `All ${readyDocuments.length} ready document${readyDocuments.length === 1 ? "" : "s"} will be searched, or choose specific files.`}
+                    </p>
+                    {readyDocuments.length ? (
+                      <div className="document-picker-list">
+                        {readyDocuments.map((document) => (
+                          <label className="document-picker-item" key={document.id}>
+                            <input
+                              type="checkbox"
+                              checked={selectedDocumentIds.includes(document.id)}
+                              onChange={(event) => setSelectedDocumentIds((current) => (
+                                event.target.checked
+                                  ? [...current, document.id]
+                                  : current.filter((id) => id !== document.id)
+                              ))}
+                            />
+                            <span>{document.filename}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      <button className="document-picker-open" type="button" onClick={() => setView("documents")}>
+                        Open documents
+                      </button>
+                    )}
+                  </div>
+                )}
               </form>
               <p className="composer-disclaimer">Orbit can make mistakes. Check important information before you act.</p>
             </div>
