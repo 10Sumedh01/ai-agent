@@ -41,6 +41,25 @@ requests that depend on the database, queue/rate limiter, and vector store.
 
 None.
 
+## 2026-11-29 — Paginate conversation and document lists
+
+**What changed**
+
+- Added validated `limit` and `offset` parameters to the conversation and
+  document list endpoints, with a 50-item default and 100-item maximum.
+- Added a stable UUID tie-breaker to descending creation-time ordering and
+  tests for page boundaries and invalid parameters.
+- Documented the pagination parameters.
+
+**Why**
+
+Unbounded list responses can grow without limit. Pagination keeps response size
+bounded and stable across pages when creation timestamps match.
+
+**Code removed**
+
+None.
+
 ## 2026-11-29 — Recoverable document ingestion
 
 **What changed**

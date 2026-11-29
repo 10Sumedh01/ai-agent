@@ -237,6 +237,10 @@ curl -X POST "http://localhost:8000/conversations/<conversation-id>/messages" \
   -d '{"content":"Explain fast dependency injection"}'
 ```
 
+`GET /conversations` and `GET /documents` accept `limit` and `offset` query
+parameters. The default page size is 50, the maximum is 100, and `offset`
+defaults to 0; for example, `/documents?limit=20&offset=0`.
+
 For streamed output:
 
 ```bash
