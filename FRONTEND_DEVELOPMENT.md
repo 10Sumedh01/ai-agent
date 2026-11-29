@@ -10,10 +10,9 @@ drifts.
 This repository contains a FastAPI backend and infrastructure configuration,
 plus user-created frontend work under `frontend/`. The product is an
 authenticated AI chat service with conversation history, optional document
-retrieval, document upload/ingestion, and opt-in agent tools. It is not a
-general-purpose model provider UI: the backend currently uses Groq, and there
-is no model selector or Ollama integration yet. The future provider feature
-described below is planned, not available in the current API.
+retrieval, document upload/ingestion, opt-in agent tools, and per-user model
+provider settings. The API currently supports Groq and Ollama; other cloud
+providers and arbitrary provider URLs are not supported.
 
 ### Build brief for the implementation agent
 
@@ -28,9 +27,9 @@ described below is planned, not available in the current API.
 - Do not put Groq, Tavily, database, or JWT signing secrets in the browser.
 - Add focused frontend tests for API handling and user-visible core flows, and
   document the frontend's install and run commands when the app is created.
-- For model-provider work, update both the UI and its user-facing setup guide;
-  do not imply Ollama or bring-your-own-key support exists until the backend
-  implementation is complete.
+- Implement model selection through the authenticated `/model-settings` API.
+  Do not add providers or configurable API URLs that the backend does not
+  support.
 
 ## Local development and API connection
 
@@ -77,10 +76,11 @@ with its matching password can return a token. The UI may direct users to log in
 after registration to keep the flow predictable.
 
 Access tokens expire after 60 minutes. There is no refresh-token endpoint.
-Discard the token on logout and return expired/invalid sessions to sign-in. Keep
-tokens in memory by default; do not persist them in `localStorage` without an
-explicit security decision. The API's logout endpoint does not invalidate
-already-issued tokens.
+Store the token in tab-scoped `sessionStorage` so a page reload can restore the
+session, and validate it with `GET /auth/me` before rendering the workspace.
+Clear it on logout or when a request returns `401`; expired sessions must return
+to sign-in. Do not persist tokens in `localStorage`. The API's logout endpoint
+does not invalidate already-issued tokens.
 
 ## API contract
 
@@ -203,44 +203,63 @@ citations as readable source cards (filename, page, snippet; or title and link
 for web results). There is no endpoint to open a citation at a page in the
 original document.
 
-## Future model providers: Ollama and user API keys
+## Model provider settings
 
-This is a planned feature; the current backend only creates `ChatGroq` from
-server configuration. Do not present provider selection, Ollama, or user API
-keys as working until their backend support is implemented and tested.
+Per-user provider selection is available through the authenticated API:
 
-The intended experience should let each user choose between:
+| Method and path | Behavior |
+|---|---|
+| `GET /model-settings` | Returns the selected provider/model, key-configured flags, Ollama reachability, and installed Ollama models. |
+| `PUT /model-settings` | Saves `{ "provider": "groq" | "ollama", "model": "...", "api_key": "..."? }` for the signed-in user. |
+| `DELETE /model-settings/groq-key` | Removes the user's saved Groq key; returns `204`. |
 
-- **Ollama (local to the backend host):** no API key. The backend connects to a
-  running Ollama service and a model installed there. “Local” means the
-  machine/network where the backend runs, not automatically the browser user's
-  computer. If the API runs in Docker, `localhost:11434` refers to the
-  container; configure a host-reachable Ollama URL.
-- **Supported cloud providers:** users can choose a supported provider/model
-  and enter their own API key. The first release should use an explicit
-  provider allowlist rather than accepting arbitrary API base URLs.
+Only `groq` and `ollama` are currently supported. Do not show any other cloud
+provider or accept a user-supplied provider URL. For Groq, the model is entered
+as a model name. An API key may be supplied or replaced; if omitted, the
+backend keeps an existing personal key or can use its server-level
+`GROQ_API_KEY`. The response contains only `api_key_configured` and
+`user_api_key_configured` booleans; never display or persist the submitted key
+in the browser. The backend encrypts personal keys before database storage.
 
-Keep the existing Groq environment configuration working as the default during
-migration. Provider selection and credentials must be scoped to the signed-in
-user. Never return a saved key, put it in `localStorage`, write it to logs or
-metrics, or persist plaintext credentials. If keys are saved for reuse, encrypt
-them on the backend with a separate server-side encryption secret; allow users
-to replace or remove them. Do not silently fall back from Ollama to a cloud
-provider, because that can send a user's prompt to a different service without
-their consent.
+Ollama requires no API key. `GET /model-settings` checks whether Ollama is
+reachable from the backend and returns the installed model names. Use this same
+endpoint for the UI's connection check; there is no separate test endpoint.
+Saving an Ollama selection through `PUT /model-settings` validates that the
+model is currently installed.
+
+“Local” Ollama means the machine or network where the backend runs, not
+automatically the browser user's computer. The backend's `OLLAMA_BASE_URL`
+defaults to `http://localhost:11434`. If the API runs in Docker,
+`localhost:11434` refers to the container; configure a host-reachable URL in
+the backend environment. Provider selection is per user. Do not silently fall
+back to Groq or another cloud provider if Ollama is unavailable.
+
+## Admin panel
+
+Show the admin navigation and panel only when `GET /auth/me` returns
+`role: "admin"`. Use `GET /admin/overview` for account totals and server-level
+Groq/Ollama status, and page through accounts with
+`GET /admin/users?limit=100&offset=0`. Update a user's `role` and/or
+`is_active` with `PATCH /admin/users/{user_id}`. Use `GET /health/ready` to
+display dependency readiness.
+
+Do not expose private conversations, documents, passwords, or personal API
+keys. Preserve backend safeguards for self-modification, environment-allowlisted
+administrators, and the last active administrator; display conflict errors
+instead of reporting a successful change. See
+[`docs/ADMIN_PANEL.md`](docs/ADMIN_PANEL.md) for administrator setup and policy.
 
 ### User-facing Ollama guide
 
-Add a short, accessible guide in the provider settings UI and a maintained
-`docs/OLLAMA_SETUP.md` when implementing the feature. Link to the full guide
-from the UI. The guide should explain:
+Include a short, accessible guide in the provider settings UI and link to the
+maintained [`docs/OLLAMA_SETUP.md`](docs/OLLAMA_SETUP.md). The guide should
+explain:
 
 1. Install and start Ollama on the machine reachable by the backend.
 2. Download a model with `ollama pull <model-name>` and confirm it with
    `ollama list`.
-3. Configure the backend's Ollama URL and select a model. Treat the URL and
-   configuration variable names as implementation details until they are
-   finalized; do not document them as existing settings yet.
+3. Configure the backend's `OLLAMA_BASE_URL` if needed and select an installed
+   model.
 4. Test the connection in the UI and show actionable errors when Ollama is
    stopped, unreachable, or missing the selected model.
 5. Explain that prompts go to the configured Ollama host in local mode, while
@@ -248,17 +267,12 @@ from the UI. The guide should explain:
    hardware limits and that response speed/model quality depend on the chosen
    model.
 
-The UI should clearly separate **Ollama (no key)** from **cloud provider
-(API key required)**, show the active provider/model in chat, and provide
-connection status plus a test action. The API-key form should be masked, give
-save/replace/remove actions, and never redisplay the saved value. Do not build
-a working UI-only provider switch that the backend ignores.
-
-Backend work for this feature will need a provider factory returning
-`BaseChatModel`, provider/model settings, an Ollama adapter, and secure
-per-user credential handling for the supported cloud providers. Add focused
-tests for provider selection, Ollama connection/model errors, key isolation
-between users, key redaction, and preserving the existing Groq behavior.
+The UI should clearly separate **Ollama (no key)** from **Groq (cloud; API key
+optional when the server key is configured)**, show the active provider/model
+in chat, and provide Ollama connection status plus a check action. The API-key
+form must be masked and offer save, replace, and remove actions without ever
+redisplaying the saved value. Provider errors must not cause a silent switch
+to another destination.
 
 ## Error handling and security
 
@@ -292,9 +306,12 @@ between users, key redaction, and preserving the existing Groq behavior.
    answers.
 5. **Tool availability:** expose available agent tools and explain requirements
    without promising unavailable integrations.
-6. **Future provider settings:** implement the Ollama/cloud provider choice,
-   connection test, safe API-key management, and the in-app Ollama guide only
-   after the backend provider APIs are ready.
+6. **Model settings:** connect the Ollama/Groq choice, Ollama connection check,
+   safe personal Groq key management, and in-app setup guide to the existing
+   `/model-settings` endpoints.
+7. **Admin panel:** show account and service status to administrators, paginate
+   accounts, and support guarded role/activation changes through the `/admin`
+   APIs without exposing private user data.
 
 Prefer a focused application shell with navigation between Chat and Documents.
 On small screens, collapse the conversation list into a drawer. Preserve the
@@ -333,9 +350,13 @@ isolated from the production API client.
   rather than browser-only fake state.
 - Document and web citations render correctly; unavailable tools and the
   unsupported agent-streaming combination are explained.
-- When model-provider support is implemented, Ollama setup instructions are
-  available in-app and in `docs/OLLAMA_SETUP.md`, cloud keys are handled
-  securely, and provider failures never silently switch destinations.
+- Users can select Groq or Ollama, check Ollama connectivity and installed
+  models, and save/replace/remove personal Groq keys without exposing key
+  values; Ollama setup instructions are available in-app and in
+  `docs/OLLAMA_SETUP.md`.
+- Administrators can review service/account status and manage account roles
+  and activation safely; non-admin users cannot access administrator UI or
+  endpoints, and private account data is never exposed.
 - Loading, empty, network, validation, unauthorized, and server-error states
   are handled accessibly and do not leak secrets or user data.
 - Frontend tests/build pass, and no backend behavior or secrets were changed
