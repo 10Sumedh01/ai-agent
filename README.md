@@ -21,6 +21,7 @@ and can be checked out independently.
 - A normal JSON chat endpoint and an SSE streaming endpoint
 - Per-user, per-minute Redis rate limiting
 - Partial-response saving when an SSE client disconnects or streaming fails
+- Optional agent tool use for calculations, document search, and web search
 - Dependency injection and focused tests with HTTPX ASGITransport
 
 The project currently has a backend API, not a browser or mobile UI. Swagger UI
@@ -40,9 +41,11 @@ FastAPI routes
   |
   +--> Redis             chat rate limits
   |
-  +--> PostgreSQL        users, conversations, messages
+  +--> PostgreSQL        users, conversations, messages, document metadata
   |
-  +--> LangChain Groq    generated chat replies
+  +--> Qdrant            per-user document chunks for retrieval
+  |
+  +--> LangChain Groq    generated chat replies / tool selection
 
 PostgreSQL and Redis (and optional Qdrant) can be started with Docker Compose.
 ```
@@ -65,8 +68,9 @@ Key implementation areas:
 | Database migration | `backend/alembic/versions/20ed86073f53_initial_schema.py` |
 | Tests | `backend/tests/` |
 
-There is also a Qdrant service in Docker Compose. It is prepared as supporting
-infrastructure, but the current chat flow does not yet use Qdrant retrieval.
+Qdrant stores document chunks for optional retrieval-augmented chat. Agent mode
+can also use a safe calculator and, when `TAVILY_API_KEY` is configured, public
+web search.
 
 ## Branch guide
 
@@ -74,7 +78,7 @@ The repository's history is a useful learning trail:
 
 | Branch | Milestone |
 |---|---|
-| `main` | Latest state: chat, SSE streaming, Redis limiting, and tests |
+| `main` | Latest state: chat, SSE streaming, document RAG, optional agent tools, and tests |
 | `phase-1-api-db` | Project scaffold, Docker infrastructure, PostgreSQL models, JWT auth, and conversation CRUD |
 | `phase-2-groq-chat` | Adds the Groq/LangChain model service to the API/database foundation |
 | `phase-2-streaming` | Adds SSE streaming, Redis limits, and fake-provider tests |
@@ -212,6 +216,27 @@ curl -N -X POST \
 
 SSE frames use `event: token` for text chunks and `event: done` when the full
 assistant message has been saved.
+
+### Optional agent mode
+
+The normal JSON chat endpoint can run the tool-calling agent when
+`"use_agent": true` is included in the request. This is opt-in; existing chat
+requests continue to use the direct model call. Document search is only exposed
+to the agent when `"use_documents": true`; it remains restricted to the signed-in
+user and can be limited with `document_ids`. The calculator is available in
+agent mode, and web search is available when `TAVILY_API_KEY` is configured.
+
+```bash
+curl -X POST "http://localhost:8000/conversations/<conversation-id>/messages" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"content":"What is in my report about revenue?","use_agent":true,"use_documents":true}'
+```
+
+Agent mode currently supports the non-streaming endpoint only. Requests with
+`"use_agent": true` to the SSE endpoint are rejected until agent streaming is
+implemented. Agent calls are bounded by `AGENT_MAX_STEPS` and
+`AGENT_TIMEOUT_SECONDS`.
 
 ## Tests
 

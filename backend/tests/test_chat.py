@@ -2,7 +2,7 @@ import json
 import uuid
 from types import SimpleNamespace
 
-from app.api import rate_limit
+from app.api import conversations as conversations_api, rate_limit
 from app.core.config import settings
 from app.services.llm import SYSTEM_PROMPT
 
@@ -120,6 +120,76 @@ async def test_llm_failure_is_502_and_keeps_user_message(client, make_user, fake
     assert r.status_code == 502
     msgs = await get_messages(client, h, cid)
     assert [(m["role"], m["content"]) for m in msgs] == [("user", "hi")]
+
+
+async def test_agent_mode_is_opt_in_and_persists_response(
+    client, make_user, fake_llm, monkeypatch
+):
+    headers = await make_user()
+    cid = await new_conversation(client, headers)
+    calls = []
+    registries = []
+
+    async def fake_run_agent(llm, messages, tools, *, max_steps, timeout_seconds):
+        calls.append((llm, messages, tools, max_steps, timeout_seconds))
+        registries[0].add(
+            ("web", "https://example.test"),
+            {
+                "kind": "web",
+                "url": "https://example.test",
+                "title": "Example source",
+                "score": 0.9,
+                "snippet": "An example result",
+            },
+        )
+        return "Calculated with a tool."
+
+    original_build_tools = conversations_api.build_tools
+
+    def capture_build_tools(**kwargs):
+        registries.append(kwargs["citations"])
+        return original_build_tools(**kwargs)
+
+    monkeypatch.setattr(settings, "tavily_api_key", None)
+    monkeypatch.setattr(conversations_api, "build_tools", capture_build_tools)
+    monkeypatch.setattr(conversations_api, "run_agent", fake_run_agent)
+
+    response = await client.post(
+        f"/conversations/{cid}/messages",
+        json={
+            "content": "Calculate 2 + 2",
+            "use_agent": True,
+            "use_documents": True,
+            "document_ids": [str(uuid.uuid4())],
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+    assert response.json()["content"] == "Calculated with a tool."
+    assert response.json()["sources"][0]["kind"] == "web"
+    assert response.json()["sources"][0]["url"] == "https://example.test"
+    assert len(calls) == 1
+    assert [tool.name for tool in calls[0][2]] == ["calculator", "search_documents"]
+    assert calls[0][3:] == (settings.agent_max_steps, settings.agent_timeout_seconds)
+    assert fake_llm.calls == []
+
+
+async def test_stream_rejects_agent_mode_until_agent_streaming_is_supported(
+    client, make_user, fake_llm
+):
+    headers = await make_user()
+    cid = await new_conversation(client, headers)
+
+    response = await client.post(
+        f"/conversations/{cid}/messages/stream",
+        json={"content": "Use a tool", "use_agent": True},
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert "not available for streaming" in response.json()["detail"]
+    assert fake_llm.calls == []
 
 
 # ---------- streaming ----------

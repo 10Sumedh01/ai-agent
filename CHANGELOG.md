@@ -4,6 +4,46 @@ This file records meaningful project changes, why they were made, and any code
 that was removed. Add new entries at the top and state `None` when a change
 removes no code. Git history remains the source for exact line-by-line diffs.
 
+## 2026-11-29 — Opt-in agent orchestration
+
+**What changed**
+
+- Added a bounded async tool-calling loop and wired it to non-streaming chat
+  behind the `use_agent` request flag.
+- Added configurable tool-call and total-time limits.
+- Made document search an opt-in tool and honored selected document IDs.
+- Persisted agent document/web citations in the existing message source field.
+- Explicitly reject agent mode on streaming chat until a streaming agent loop
+  is implemented.
+- Added tests for tool execution, step limits, API opt-in, citations, and the
+  streaming-mode boundary.
+
+**Why**
+
+The project already defined calculator, document-search, and optional web-search
+tools, but chat did not invoke them. An explicit opt-in keeps existing chat
+behavior stable while the initial non-streaming orchestration path is exercised.
+
+**Code removed**
+
+None. Existing plain chat, direct document RAG, and SSE behavior remain available.
+
+## 2026-11-29 — Backend enhancement checklist
+
+**What changed**
+
+- Added `PROJECT_CHECKLIST.md` with prioritized backend work, implementation
+  suggestions, and current limitations; frontend work is excluded.
+
+**Why**
+
+The latest agent and RAG changes introduced follow-up integration and reliability
+work. A checklist makes those next steps and their rationale easy to track.
+
+**Code removed**
+
+None. This was a documentation-only change.
+
 ## 2026-11-26 — Authentication rate limits and logout guidance
 
 **What changed**
