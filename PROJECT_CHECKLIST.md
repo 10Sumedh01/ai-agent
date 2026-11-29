@@ -77,14 +77,14 @@ status, then send a chat request with document retrieval enabled.
 - [x] Decide whether the root `requirements.txt` or
   `backend/requirements.txt` is authoritative.
 - [x] Remove the duplicate manifest; `backend/requirements.txt` is authoritative.
-- [ ] Verify a clean environment can install dependencies and run the test suite
+- [x] Verify a clean environment can install dependencies and run the test suite
   using the documented command.
 
 **Why:** two dependency manifests can drift and make onboarding or deployments
 install different package sets. The backend manifest is authoritative and is
-the only remaining dependency list. The existing `ai-agent` virtualenv passes
-`pip check`; a fresh full install was not tested because the manifest includes
-large model/runtime packages.
+the only remaining dependency list. A fresh Python 3.15 virtual environment
+installed `backend/requirements.txt`, passed `pip check`, and ran all 65 tests
+successfully. The manifest uses CPU-only PyTorch and does not require CUDA.
 
 **Rate-limit decision:** Redis failures are fail-closed by default for chat and
 authentication, returning `503`. `RATE_LIMIT_FAIL_OPEN=true` is an explicit
