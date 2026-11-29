@@ -4,6 +4,49 @@ This file records meaningful project changes, why they were made, and any code
 that was removed. Add new entries at the top and state `None` when a change
 removes no code. Git history remains the source for exact line-by-line diffs.
 
+## 2026-11-29 — Add an administrator panel
+
+**What changed**
+
+- Added administrator roles and account activation controls, bootstrapped from
+  the `ADMIN_EMAILS` backend environment setting.
+- Added admin-only APIs and a frontend panel for managing accounts and viewing
+  service/provider status.
+- Prevented admins from changing their own access or removing configured
+  bootstrap administrators; disabled accounts are rejected by authentication.
+- Added `docs/ADMIN_PANEL.md` and backend/frontend tests.
+
+**Why**
+
+Operators need a secure way to manage access and inspect service availability
+without exposing user conversations, documents, passwords, or API keys.
+
+**Code removed**
+
+None.
+
+## 2026-11-29 — Add backend model provider settings
+
+**What changed**
+
+- Added per-user provider and model settings for Groq and Ollama, plus a local
+  Ollama model discovery endpoint.
+- Added encrypted persistent storage for user-supplied Groq keys and an API to
+  remove them. Keys are never returned by the API.
+- Added the database migration, provider dependencies, backend environment
+  settings, tests, and `docs/OLLAMA_SETUP.md`.
+
+**Why**
+
+Users need to choose a model available on the machine running the backend or
+bring a Groq API key without exposing it in plaintext in the database. Ollama
+is discovered from the backend host; it is not assumed to be reachable from a
+remote browser.
+
+**Code removed**
+
+None.
+
 ## 2026-11-29 — Document future Ollama and BYOK UI requirements
 
 **What changed**

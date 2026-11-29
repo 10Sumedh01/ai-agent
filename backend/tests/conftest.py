@@ -109,8 +109,8 @@ async def fake_redis():
 
 @pytest_asyncio.fixture
 async def client(fake_llm, fake_redis, fake_embedder, fake_qdrant, monkeypatch, tmp_path):
-    monkeypatch.setattr(settings, "document_storage_path", tmp_path / "documents")
     saver = InMemorySaver()
+    monkeypatch.setattr(settings, "document_storage_path", tmp_path / "documents")
     engine = create_async_engine(TEST_DB_URL, poolclass=NullPool)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
@@ -139,8 +139,8 @@ async def client(fake_llm, fake_redis, fake_embedder, fake_qdrant, monkeypatch, 
     app.dependency_overrides[get_redis] = lambda: fake_redis
     app.dependency_overrides[get_embedder] = lambda: fake_embedder
     app.dependency_overrides[get_qdrant] = lambda: fake_qdrant
-    app.dependency_overrides[get_ingestion_queue] = lambda: InlineIngestionQueue()
     app.dependency_overrides[get_checkpointer] = lambda: saver
+    app.dependency_overrides[get_ingestion_queue] = lambda: InlineIngestionQueue()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()

@@ -9,12 +9,16 @@ import {
   Menu,
   MessageSquare,
   MoreHorizontal,
+  Moon,
   Paperclip,
   Plus,
   RefreshCw,
   Send,
+  ShieldCheck,
+  Settings2,
   Sparkles,
   Square,
+  Sun,
   Trash2,
   Upload,
   X,
@@ -27,12 +31,47 @@ import type {
   ConversationDetail,
   DocumentRecord,
   Message,
+  ModelSettings,
   Source,
   TokenResponse,
   User,
 } from "./types";
+import ProviderSettingsPage from "./features/settings/ProviderSettingsPage";
+import AdminPage from "./features/admin/AdminPage";
 
-type View = "chat" | "documents";
+type View = "chat" | "documents" | "settings" | "admin";
+type Theme = "light" | "dark";
+const ACCESS_TOKEN_STORAGE_KEY = "orbit-access-token";
+
+function getStoredAccessToken(): string | null {
+  try {
+    return window.sessionStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function persistAccessToken(token: string | null) {
+  try {
+    if (token) {
+      window.sessionStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Authentication still works for the current page when storage is unavailable.
+  }
+}
+
+function getInitialTheme(): Theme {
+  try {
+    const savedTheme = window.localStorage.getItem("orbit-theme");
+    if (savedTheme === "light" || savedTheme === "dark") return savedTheme;
+  } catch {
+    // Theme selection still works for the current session when storage is unavailable.
+  }
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
 
 function isTokenResponse(value: User | TokenResponse): value is TokenResponse {
   return "access_token" in value;
@@ -51,20 +90,42 @@ function displayError(error: unknown) {
   return "Something went wrong. Check your connection and try again.";
 }
 
+function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
+  const nextTheme = theme === "dark" ? "light" : "dark";
+  return (
+    <button
+      className="theme-toggle"
+      type="button"
+      aria-label={`Switch to ${nextTheme} mode`}
+      aria-pressed={theme === "dark"}
+      title={`Switch to ${nextTheme} mode`}
+      onClick={onToggle}
+    >
+      {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+    </button>
+  );
+}
+
 function App() {
-  const [token, setToken] = useState<string | null>(null);
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [token, setToken] = useState<string | null>(getStoredAccessToken);
+  const [sessionLoading, setSessionLoading] = useState(() => token !== null);
   const [user, setUser] = useState<User | null>(null);
   const [view, setView] = useState<View>("chat");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<ConversationDetail | null>(null);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [tools, setTools] = useState<AgentTool[]>([]);
+  const [modelSettings, setModelSettings] = useState<ModelSettings | null>(null);
+  const [loadingModelSettings, setLoadingModelSettings] = useState(false);
+  const [modelSettingsError, setModelSettingsError] = useState("");
   const [messageText, setMessageText] = useState("");
   const [authError, setAuthError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [useDocuments, setUseDocuments] = useState(false);
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<string[]>([]);
   const [useAgent, setUseAgent] = useState(false);
   const [streamText, setStreamText] = useState("");
   const [streamSources, setStreamSources] = useState<Source[]>([]);
@@ -85,14 +146,30 @@ function App() {
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const readyDocuments = documents.filter((document) => document.status === "ready");
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("orbit-theme", theme);
+    } catch {
+      // Theme selection remains active until the page is closed.
+    }
+  }, [theme]);
 
   const expireSession = useCallback(() => {
     abortRef.current?.abort();
+    persistAccessToken(null);
     setToken(null);
+    setSessionLoading(false);
     setUser(null);
     setConversation(null);
     setConversations([]);
     setDocuments([]);
+    setSelectedDocumentIds([]);
+    setUseDocuments(false);
+    setModelSettings(null);
+    setModelSettingsError("");
     setError("Your session expired. Please sign in again.");
   }, []);
 
@@ -122,21 +199,51 @@ function App() {
   useEffect(() => {
     if (!token) return;
     let active = true;
-    Promise.all([api.me(token), api.conversations(token), api.documents(token), api.tools(token)])
-      .then(([profile, chats, files, availableTools]) => {
+    setLoadingModelSettings(true);
+    api.modelSettings(token)
+      .then((settings) => {
+        if (active) {
+          setModelSettings(settings);
+          setModelSettingsError("");
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setModelSettingsError(displayError(cause));
+          setError(displayError(cause));
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingModelSettings(false);
+      });
+    const profileRequest = api.me(token).then((profile) => {
+      if (!active) return;
+      setUser(profile);
+    });
+    const workspaceRequest = Promise.all([
+      api.conversations(token),
+      api.documents(token),
+      api.tools(token),
+    ]).then(([chats, files, availableTools]) => {
+      if (!active) return;
+      setConversations(chats);
+      setConversationOffset(chats.length);
+      setHasMoreConversations(chats.length === 50);
+      setDocuments(files);
+      setDocumentOffset(files.length);
+      setHasMoreDocuments(files.length === 50);
+      setTools(availableTools);
+    });
+    Promise.all([profileRequest, workspaceRequest])
+      .then(() => {
         if (!active) return;
-        setUser(profile);
-        setConversations(chats);
-        setConversationOffset(chats.length);
-        setHasMoreConversations(chats.length === 50);
-        setDocuments(files);
-        setDocumentOffset(files.length);
-        setHasMoreDocuments(files.length === 50);
-        setTools(availableTools);
         setError("");
       })
       .catch((cause: unknown) => {
         if (active) setError(displayError(cause));
+      })
+      .finally(() => {
+        if (active) setSessionLoading(false);
       });
     return () => {
       active = false;
@@ -183,6 +290,8 @@ function App() {
       } else {
         accessToken = (await api.login(authEmail.trim(), authPassword)).access_token;
       }
+      persistAccessToken(accessToken);
+      setSessionLoading(true);
       setToken(accessToken);
       setAuthPassword("");
     } catch (cause) {
@@ -201,13 +310,20 @@ function App() {
       }
     }
     abortRef.current?.abort();
+    persistAccessToken(null);
     setToken(null);
+    setSessionLoading(false);
     setUser(null);
     setConversation(null);
     setSelectedConversationId(null);
     setConversations([]);
     setDocuments([]);
+    setSelectedDocumentIds([]);
+    setUseDocuments(false);
+    setModelSettings(null);
+    setModelSettingsError("");
     setMessageText("");
+    setError("");
   }
 
   async function createConversation() {
@@ -285,23 +401,32 @@ function App() {
   async function submitMessage(event?: FormEvent) {
     event?.preventDefault();
     const text = messageText.trim();
-    if (!text || !token || !selectedConversationId || busy) return;
-    const targetId = selectedConversationId;
-    const userMessage = messageFromText("user", text);
-    setMessageText("");
+    if (!text || !token || busy) return;
+    let targetId = selectedConversationId;
     setError("");
     setBusy(true);
     setStreamText("");
     setStreamSources([]);
-    setConversation((current) => current ? { ...current, messages: [...current.messages, userMessage] } : current);
-    const payload = {
-      content: text,
-      use_documents: useDocuments,
-      use_agent: useAgent,
-      document_ids: null,
-    };
 
     try {
+      if (!targetId) {
+        const created = await api.createConversation(token);
+        targetId = created.id;
+        setConversations((current) => [created, ...current]);
+        setSelectedConversationId(created.id);
+        setConversation({ ...created, messages: [] });
+      }
+
+      setMessageText("");
+      const userMessage = messageFromText("user", text);
+      setConversation((current) => current ? { ...current, messages: [...current.messages, userMessage] } : current);
+      const payload = {
+        content: text,
+        use_documents: useDocuments,
+        use_agent: useAgent,
+        document_ids: selectedDocumentIds.length ? selectedDocumentIds : null,
+      };
+
       if (useAgent) {
         const answer = await api.sendMessage(token, targetId, payload);
         setConversation((current) => current ? { ...current, messages: [...current.messages, answer] } : current);
@@ -337,12 +462,14 @@ function App() {
       await Promise.all([loadConversations(token), api.conversation(token, targetId).then(setConversation)]);
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(displayError(cause));
-      try {
-        setConversation(await api.conversation(token, targetId));
-        await loadConversations(token);
-      } catch (refreshError) {
-        if (!(refreshError instanceof DOMException && refreshError.name === "AbortError")) {
-          setError(displayError(refreshError));
+      if (targetId) {
+        try {
+          setConversation(await api.conversation(token, targetId));
+          await loadConversations(token);
+        } catch (refreshError) {
+          if (!(refreshError instanceof DOMException && refreshError.name === "AbortError")) {
+            setError(displayError(refreshError));
+          }
         }
       }
     } finally {
@@ -388,10 +515,34 @@ function App() {
     try {
       await api.deleteDocument(token, document.id);
       setDocuments((current) => current.filter((item) => item.id !== document.id));
+      setSelectedDocumentIds((current) => current.filter((id) => id !== document.id));
     } catch (cause) {
       setError(displayError(cause));
       await loadDocuments(token).catch(() => undefined);
     }
+  }
+
+  if (token && !user) {
+    return (
+      <main className="session-restore">
+        <section className="auth-form">
+          {sessionLoading ? (
+            <p role="status">Restoring your workspace…</p>
+          ) : (
+            <>
+              <h2>Couldn’t restore your workspace</h2>
+              <p className="auth-subtitle" role="alert">{error || "Check your connection and try again."}</p>
+              <button className="button button-primary auth-submit" type="button" onClick={() => window.location.reload()}>
+                Try again
+              </button>
+              <button className="session-signout" type="button" onClick={() => void signOut()}>
+                Sign in again
+              </button>
+            </>
+          )}
+        </section>
+      </main>
+    );
   }
 
   if (!token) {
@@ -412,7 +563,7 @@ function App() {
           <div className="auth-visual-footer">Private by design <span>·</span> Made for curious minds</div>
         </section>
         <section className="auth-panel">
-          <div className="auth-topline">AI workspace <span className="online-dot" /> Online</div>
+          <div className="auth-topline">AI workspace <ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === "dark" ? "light" : "dark")} /></div>
           <form className="auth-form" onSubmit={handleAuth}>
             <div className="auth-mobile-brand"><span className="brand-mark"><Sparkles size={17} /></span> orbit</div>
             <span className="auth-kicker">{authMode === "login" ? "WELCOME BACK" : "A FRESH START"}</span>
@@ -461,6 +612,14 @@ function App() {
             <FileText size={17} /> Documents
             {documents.some((item) => item.status === "processing") && <span className="nav-indicator" />}
           </button>
+          <button className={view === "settings" ? "nav-item active" : "nav-item"} onClick={() => { setView("settings"); setSidebarOpen(false); }}>
+            <Settings2 size={17} /> Model settings
+          </button>
+          {user?.role === "admin" && (
+            <button className={view === "admin" ? "nav-item active" : "nav-item"} onClick={() => { setView("admin"); setSidebarOpen(false); }}>
+              <ShieldCheck size={17} /> Admin panel
+            </button>
+          )}
         </nav>
 
         {view === "chat" && (
@@ -519,9 +678,10 @@ function App() {
       <main className="main-panel">
         <header className="topbar">
           <button className="icon-button menu-button" aria-label="Open sidebar" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button>
-          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{view === "chat" ? "Chat" : "Documents"}</strong></div>
+          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{view === "chat" ? "Chat" : view === "documents" ? "Documents" : view === "settings" ? "Model settings" : "Admin panel"}</strong></div>
           <div className="topbar-right">
-            <span className="status-pill"><span /> All systems ready</span>
+            {view === "chat" && modelSettings && <span className="model-indicator">{modelSettings.provider === "ollama" ? "Ollama" : "Groq"} · {modelSettings.model}</span>}
+            <ThemeToggle theme={theme} onToggle={() => setTheme((current) => current === "dark" ? "light" : "dark")} />
             <button className="avatar top-avatar" aria-label="Account">{(user?.email[0] ?? "U").toUpperCase()}</button>
           </div>
         </header>
@@ -573,6 +733,16 @@ function App() {
             </div>
             <p className="tool-hint">Calculator availability is shown above. Document search needs “Use documents” in chat; web search depends on the server’s configuration.</p>
           </section>
+        ) : view === "settings" ? (
+          <ProviderSettingsPage
+            token={token}
+            settings={modelSettings}
+            loading={loadingModelSettings}
+            loadError={modelSettingsError}
+            onSettingsChange={setModelSettings}
+          />
+        ) : view === "admin" && user?.role === "admin" ? (
+          <AdminPage token={token} currentUserId={user.id} />
         ) : (
           <section className={`chat-workspace ${isEmptyChat ? "chat-empty" : ""}`}>
             <div className="chat-scroll-area">
@@ -619,7 +789,7 @@ function App() {
               <form className="composer" onSubmit={(event) => void submitMessage(event)}>
                 <textarea
                   aria-label="Message Orbit"
-                  placeholder="Ask anything, or share what's on your mind…"
+                  placeholder={selectedConversationId ? "Ask anything, or share what's on your mind…" : "Write a message to start a new conversation…"}
                   value={messageText}
                   onChange={(event) => setMessageText(event.target.value)}
                   onKeyDown={(event) => {
@@ -629,21 +799,62 @@ function App() {
                     }
                   }}
                   rows={2}
-                  disabled={!selectedConversationId || busy}
+                  disabled={busy}
                 />
                 <div className="composer-bottom">
                   <div className="composer-options">
-                    <button type="button" className={`composer-option ${useDocuments ? "selected" : ""}`} aria-pressed={useDocuments} disabled={busy} onClick={() => setUseDocuments((value) => !value)} title={documents.some((item) => item.status === "ready") ? "Search your ready documents" : "No ready documents yet"}>
+                    <button
+                      type="button"
+                      className={`composer-option ${useDocuments ? "selected" : ""}`}
+                      aria-pressed={useDocuments}
+                      aria-expanded={useDocuments}
+                      aria-controls={useDocuments ? "document-picker" : undefined}
+                      disabled={busy}
+                      onClick={() => setUseDocuments((value) => !value)}
+                      title={readyDocuments.length ? "Search your ready documents" : "No ready documents yet"}
+                    >
                       <Paperclip size={14} /> <span>Use documents</span>
                     </button>
                     <button type="button" className={`composer-option ${useAgent ? "selected" : ""}`} aria-pressed={useAgent} disabled={busy} onClick={() => setUseAgent((value) => !value)} title="Agent mode uses available tools and sends a non-streaming response"><Bot size={14} /> <span>Agent mode</span></button>
-                    {useDocuments && !documents.some((item) => item.status === "ready") && <span className="option-hint">Upload a document to get started</span>}
                   </div>
                   <div className="composer-actions">
                     <span className="keyboard-hint">Shift + Enter for a new line</span>
-                    {busy && !useAgent ? <button className="send-button stop-button" type="button" onClick={cancelStream} aria-label="Stop response"><Square size={14} fill="currentColor" /></button> : busy ? <button className="send-button stop-button" type="button" aria-label="Agent response in progress" disabled><span className="spinner" /></button> : <button className="send-button" type="submit" aria-label="Send message" disabled={!messageText.trim() || !selectedConversationId}><Send size={16} /></button>}
+                    {busy && !useAgent ? <button className="send-button stop-button" type="button" onClick={cancelStream} aria-label="Stop response"><Square size={14} fill="currentColor" /></button> : busy ? <button className="send-button stop-button" type="button" aria-label="Agent response in progress" disabled><span className="spinner" /></button> : <button className="send-button" type="submit" aria-label="Send message" disabled={!messageText.trim()}><Send size={16} /></button>}
                   </div>
                 </div>
+                {useDocuments && (
+                  <div className="document-picker" id="document-picker" role="group" aria-label="Documents to search">
+                    <p>
+                      {readyDocuments.length === 0
+                        ? "No ready documents are available yet."
+                        : selectedDocumentIds.length
+                          ? `${selectedDocumentIds.length} selected. Leave all unchecked to search all ready documents.`
+                          : `All ${readyDocuments.length} ready document${readyDocuments.length === 1 ? "" : "s"} will be searched, or choose specific files.`}
+                    </p>
+                    {readyDocuments.length ? (
+                      <div className="document-picker-list">
+                        {readyDocuments.map((document) => (
+                          <label className="document-picker-item" key={document.id}>
+                            <input
+                              type="checkbox"
+                              checked={selectedDocumentIds.includes(document.id)}
+                              onChange={(event) => setSelectedDocumentIds((current) => (
+                                event.target.checked
+                                  ? [...current, document.id]
+                                  : current.filter((id) => id !== document.id)
+                              ))}
+                            />
+                            <span>{document.filename}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      <button className="document-picker-open" type="button" onClick={() => setView("documents")}>
+                        Open documents
+                      </button>
+                    )}
+                  </div>
+                )}
               </form>
               <p className="composer-disclaimer">Orbit can make mistakes. Check important information before you act.</p>
             </div>
