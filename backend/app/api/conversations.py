@@ -24,6 +24,7 @@ from app.agents.tools import CitationRegistry, build_tools
 from app.api.deps import get_current_user
 from app.api.rate_limit import rate_limit_chat
 from app.core.config import settings
+from app.core.observability import track_llm_call
 from app.db.models import Conversation, User
 from app.db.session import get_db, get_sessionmaker
 from app.schemas.chat import (
@@ -199,13 +200,14 @@ async def send_message(
             document_ids=data.document_ids,
         )
         try:
-            text = await run_agent(
-                llm,
-                messages,
-                tools,
-                max_steps=settings.agent_max_steps,
-                timeout_seconds=settings.agent_timeout_seconds,
-            )
+            async with track_llm_call("agent"):
+                text = await run_agent(
+                    llm,
+                    messages,
+                    tools,
+                    max_steps=settings.agent_max_steps,
+                    timeout_seconds=settings.agent_timeout_seconds,
+                )
         except AgentStepLimitExceeded as exc:
             raise HTTPException(
                 status.HTTP_502_BAD_GATEWAY, "Agent reached its tool-call limit"
@@ -224,7 +226,8 @@ async def send_message(
         )
 
     try:
-        reply = await llm.ainvoke(messages)
+        async with track_llm_call("chat"):
+            reply = await llm.ainvoke(messages)
     except Exception as exc:  # narrowed to groq/httpx errors in Phase 5
         logger.exception("LLM call failed for conversation %s", conversation_id)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "LLM request failed") from exc
@@ -264,10 +267,11 @@ async def stream_message(
             if sources is not None:
                 yield sse("sources", {"sources": sources})
 
-            async for chunk in llm.astream(messages):
-                if isinstance(chunk.content, str) and chunk.content:
-                    parts.append(chunk.content)
-                    yield sse("token", {"text": chunk.content})
+            async with track_llm_call("stream"):
+                async for chunk in llm.astream(messages):
+                    if isinstance(chunk.content, str) and chunk.content:
+                        parts.append(chunk.content)
+                        yield sse("token", {"text": chunk.content})
 
             text = "".join(parts)
             if not text.strip():

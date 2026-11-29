@@ -80,6 +80,26 @@ preserves development flexibility.
 
 None.
 
+## 2026-11-29 — Add request and service metrics
+
+**What changed**
+
+- Added JSON request logs with a request ID, route template, status, and
+  duration, without request bodies or client identifiers.
+- Added Prometheus counters and histograms for API requests, LLM calls,
+  ingestion duration, failures, and retry attempts.
+- Exposed API metrics at `/metrics` and worker metrics on a configurable local
+  exporter port; documented that both endpoints should be network-restricted.
+
+**Why**
+
+Structured telemetry helps diagnose slow requests and model/ingestion failures
+without recording prompts, document contents, or user identifiers.
+
+**Code removed**
+
+None.
+
 ## 2026-11-29 — Recoverable document ingestion
 
 **What changed**

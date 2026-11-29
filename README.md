@@ -188,6 +188,13 @@ Open `http://localhost:8000/docs`.
 the Qdrant collection and returns `503` with dependency statuses if any check
 fails. The legacy `/health` path remains a liveness alias.
 
+Request logs are JSON events with a request ID, route template, status, and
+duration; they omit request bodies and client identifiers. Prometheus metrics
+are available at the API's `/metrics` endpoint and the worker's
+`WORKER_METRICS_PORT` (default `9101`). Scrape both processes to collect HTTP,
+LLM, and ingestion metrics, and restrict these endpoints to trusted monitoring
+networks.
+
 ## Try the API
 
 Register a user:
@@ -413,3 +420,5 @@ For the first pass, read in this order:
   multi-host deployment must provide a shared persistent volume or object
   storage. The worker recovers stale `processing` rows at startup; it does not
   continuously poll for newly stale jobs.
+- Metrics are process-local: scrape both the API and worker exporters. The
+  worker exporter is unauthenticated and should not be exposed publicly.

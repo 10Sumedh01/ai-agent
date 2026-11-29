@@ -90,6 +90,8 @@ async def test_upload_ingests_into_qdrant(client, make_user, fake_qdrant):
     assert doc["status"] == "ready"
     assert doc["chunk_count"] >= 1
     assert await point_count(fake_qdrant, doc["id"]) == doc["chunk_count"]
+    metrics = await client.get("/metrics")
+    assert "ai_agent_document_ingestion_duration_seconds_count" in metrics.text
  
  
 async def test_upload_rejects_bad_input(client, make_user, monkeypatch):
