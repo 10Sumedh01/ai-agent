@@ -4,6 +4,43 @@ This file records meaningful project changes, why they were made, and any code
 that was removed. Add new entries at the top and state `None` when a change
 removes no code. Git history remains the source for exact line-by-line diffs.
 
+## 2026-11-29 — Recoverable document ingestion
+
+**What changed**
+
+- Replaced in-process document background tasks with ARQ jobs and a separate
+  worker. Redis uses AOF persistence in the Docker Compose setup.
+- Pinned redis-py to the ARQ-supported 5.x series so both packages can coexist.
+- Store original uploads atomically under the configured persistent local
+  storage path, and retain them for retry.
+- Added startup recovery for records left in `processing`, bounded transient
+  retries, and owner-only `POST /documents/{document_id}/retry`.
+- Made vector point IDs deterministic and recheck document state after indexing
+  so retries and deletion races do not leave duplicate or orphaned chunks.
+- Mark documents `deleting` before cleanup so pending jobs skip them; interrupted
+  deletion can be retried with the same DELETE request.
+- Added tests for startup requeue, transient/terminal job failures, idempotent
+  indexing, retry, and deletion during ingestion.
+- Made `DOCUMENT_MAX_SIZE_MB` control the upload size limit and documented the
+  API/worker storage requirement and OCR limitation.
+
+**Why**
+
+In-process tasks could be lost on API restarts, while failed documents had no
+reliable way to resume. A durable queue plus retained originals allows worker
+recovery and user-triggered retry. Idempotent indexing and deletion-state
+checks keep retries and concurrent cleanup consistent.
+
+**Code removed**
+
+- Removed the unreferenced synchronous `backend/app/services/documents.py`
+  implementation. Its synchronous embedding/Qdrant operations duplicated and
+  conflicted with the active async ingestion and vector-store services; no
+  project call sites used it. Its storage-path helper is now in
+  `backend/app/services/storage.py`.
+- Replaced the FastAPI in-process background-task ingestion path with ARQ jobs.
+  Document upload, status, retry, retrieval, and deletion behavior remain.
+
 ## 2026-11-29 — Opt-in agent orchestration
 
 **What changed**

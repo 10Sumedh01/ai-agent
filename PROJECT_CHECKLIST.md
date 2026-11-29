@@ -31,32 +31,41 @@ tool use the default after behavior and tests are stable.
 
 ## Priority 2 — Make document ingestion recoverable
 
-- [ ] Choose durable storage for original uploads (for example, a configured
+- [x] Choose durable storage for original uploads (for example, a configured
   local persistent volume for development and object storage for deployment).
-- [ ] Replace or supplement in-process FastAPI background tasks with a durable
+- [x] Replace or supplement in-process FastAPI background tasks with a durable
   job queue and worker for deployments where jobs must survive restarts.
-- [ ] Add an owner-only retry endpoint for failed ingestion, or an equivalent
+- [x] Add an owner-only retry endpoint for failed ingestion, or an equivalent
   documented retry workflow.
-- [ ] Make ingestion idempotent so retries do not leave duplicate chunks.
-- [ ] Ensure deletion consistently cleans up vector points, original files,
+- [x] Make ingestion idempotent so retries do not leave duplicate chunks.
+- [x] Ensure deletion consistently cleans up vector points, original files,
   database metadata, and pending jobs.
-- [ ] Define how stale `processing` records are detected and recovered.
-- [ ] Add tests for worker errors, retry, duplicate processing, deletion during
+- [x] Define how stale `processing` records are detected and recovered.
+- [x] Add tests for worker errors, retry, duplicate processing, deletion during
   processing, and process/job interruption.
 
-**Why:** the current upload flow passes file bytes to an in-process background
-task. A process restart can interrupt ingestion, and the current code no longer
-retains the original upload or exposes the earlier document retry endpoint.
+**Implementation:** originals are written atomically to the configured local
+storage path, and ARQ jobs carry only a document ID. The worker re-enqueues
+records still marked `processing` at startup; transient errors are retried up to
+three attempts. Stable job IDs and deterministic Qdrant point IDs prevent
+duplicate work from creating duplicate chunks. A failed document retains its
+original for owner-only retry. Deletion first marks a document `deleting`, so
+queued jobs skip it and active jobs clean up vectors after finishing. If cleanup
+is interrupted, the client can retry the delete request.
+
+**Why:** in-process background work can be lost when the API restarts. Keeping
+the original upload and tracking work in Redis allows processing to resume and
+failed documents to be retried without asking the user to upload again.
 
 ## Priority 3 — Update project documentation
 
-- [ ] Update `README.md` to describe document upload, background ingestion,
+- [x] Update `README.md` to describe document upload, background ingestion,
   optional document retrieval, citations, and agent-tool availability accurately.
-- [ ] Correct the setup instructions and API examples for current environment
+- [x] Correct the setup instructions and API examples for current environment
   variables and endpoints.
-- [ ] Update `CHANGELOG.md`: it currently describes local file storage and a
-  retry endpoint that are not present in the current document API.
-- [ ] Add a short explanation of current limitations, including unsupported
+- [x] Update `CHANGELOG.md` with the current ingestion behavior, rationale, and
+  any code removed.
+- [x] Add a short explanation of current limitations, including unsupported
   scanned-PDF OCR and the fact that the project is an API rather than a UI.
 
 **Suggested approach:** document implemented behavior separately from planned
@@ -92,5 +101,5 @@ install different package sets.
 - Frontend implementation is outside this checklist's scope.
 - Current behavior checked during review: FastAPI chat and SSE endpoints,
   authentication, PostgreSQL persistence, Qdrant document retrieval with
-  per-user filters, inline citations, background document ingestion, and
-  standalone (not yet chat-integrated) agent tool definitions.
+  per-user filters, inline citations, durable ARQ document ingestion, and
+  opt-in chat-integrated agent tools.

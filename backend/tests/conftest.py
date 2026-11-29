@@ -16,11 +16,13 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
+from app.core.queue import get_ingestion_queue
 from app.core.redis import get_redis
 from app.db.models import Base
 from app.db.session import get_db, get_sessionmaker
 from app.main import app
 from app.services.embeddings import get_embedder
+from app.services.ingest import ingest_document_job
 from app.services.llm import get_llm
 from app.services.vectorstore import ensure_collection, get_qdrant
 
@@ -103,7 +105,8 @@ async def fake_redis():
 
 
 @pytest_asyncio.fixture
-async def client(fake_llm, fake_redis, fake_embedder, fake_qdrant):
+async def client(fake_llm, fake_redis, fake_embedder, fake_qdrant, monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "document_storage_path", tmp_path / "documents")
     engine = create_async_engine(TEST_DB_URL, poolclass=NullPool)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
@@ -114,12 +117,25 @@ async def client(fake_llm, fake_redis, fake_embedder, fake_qdrant):
         async with Session() as session:
             yield session
 
+    class InlineIngestionQueue:
+        async def enqueue_job(self, function_name, document_id, **kwargs):
+            assert function_name == "ingest_document_job"
+            context = {
+                "sessionmaker": Session,
+                "embedder": fake_embedder,
+                "qdrant": fake_qdrant,
+                "job_try": 1,
+            }
+            await ingest_document_job(context, document_id)
+            return object()
+
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_sessionmaker] = lambda: Session
     app.dependency_overrides[get_llm] = lambda: fake_llm
     app.dependency_overrides[get_redis] = lambda: fake_redis
     app.dependency_overrides[get_embedder] = lambda: fake_embedder
     app.dependency_overrides[get_qdrant] = lambda: fake_qdrant
+    app.dependency_overrides[get_ingestion_queue] = lambda: InlineIngestionQueue()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()

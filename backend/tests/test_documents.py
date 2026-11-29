@@ -1,13 +1,26 @@
+import asyncio
 import io
 import json
+import uuid
  
+import pytest
 from pypdf import PdfWriter
 from qdrant_client.models import FieldCondition, Filter, MatchValue
  
 from app.api import conversations as conversations_api
 from app.api import documents as documents_api
 from app.core.config import settings
+from app.db.session import get_sessionmaker
+from app.main import app
+from app.services import ingest as ingest_service
+from app.services.ingest import (
+    MAX_INGEST_ATTEMPTS,
+    ingest_document_job,
+    requeue_processing_documents,
+)
 from app.services.rag import NO_CONTEXT
+from app.services.storage import document_path
+from app.services.vectorstore import Chunk, upsert_chunks
  
 ORION = (
     "The Orion project launched in March 2024. Its lead engineer is Priya Nair. "
@@ -24,7 +37,7 @@ async def upload(client, headers, name: str, content: bytes, ctype: str = "text/
 async def upload_ready(client, headers, name: str, text: str) -> dict:
     r = await upload(client, headers, name, text.encode())
     assert r.status_code == 202
-    # ASGITransport waits for background tasks, so ingestion has finished here
+    # The test queue executes jobs inline so the ingested status is deterministic.
     doc = (await client.get(f"/documents/{r.json()['id']}", headers=headers)).json()
     assert doc["status"] == "ready", doc
     return doc
@@ -114,6 +127,163 @@ async def test_corrupt_pdf_fails_cleanly(client, make_user):
     assert doc["error"] == "Could not read the PDF file"
  
  
+async def test_failed_document_can_be_retried(client, make_user, monkeypatch):
+    headers = await make_user()
+    chunk_pages = ingest_service.chunk_pages
+    monkeypatch.setattr(ingest_service, "chunk_pages", lambda pages: [])
+
+    uploaded = await upload(client, headers, "notes.txt", b"Useful project notes")
+    document_id = uploaded.json()["id"]
+    stored_path = document_path(uuid.UUID(document_id), "notes.txt")
+    failed = (await client.get(f"/documents/{document_id}", headers=headers)).json()
+    assert failed["status"] == "failed"
+    assert stored_path.exists()
+
+    monkeypatch.setattr(ingest_service, "chunk_pages", chunk_pages)
+    retried = await client.post(f"/documents/{document_id}/retry", headers=headers)
+
+    assert retried.status_code == 202
+    ready = (await client.get(f"/documents/{document_id}", headers=headers)).json()
+    assert ready["status"] == "ready"
+    assert ready["chunk_count"] > 0
+
+
+async def test_worker_startup_requeues_processing_documents(client, make_user, monkeypatch):
+    async def defer_enqueue(queue, document_id):
+        return None
+
+    monkeypatch.setattr(documents_api, "enqueue_document_ingestion", defer_enqueue)
+    headers = await make_user()
+    uploaded = await upload(client, headers, "queued.txt", b"Waiting for worker")
+    document_id = uuid.UUID(uploaded.json()["id"])
+    assert uploaded.json()["status"] == "processing"
+
+    class CapturingQueue:
+        def __init__(self):
+            self.jobs = []
+
+        async def enqueue_job(self, function_name, *args, **kwargs):
+            self.jobs.append((function_name, args, kwargs))
+
+    queue = CapturingQueue()
+    sessionmaker = app.dependency_overrides[get_sessionmaker]()
+    await requeue_processing_documents(queue, sessionmaker)
+
+    assert queue.jobs == [
+        (
+            "ingest_document_job",
+            (str(document_id),),
+            {"_job_id": f"document-ingest:{document_id}"},
+        )
+    ]
+
+
+async def test_ingestion_job_retries_transient_failures(
+    client, make_user, monkeypatch, fake_qdrant, fake_embedder
+):
+    async def defer_enqueue(queue, document_id):
+        return None
+
+    async def fail_to_load(path):
+        raise RuntimeError("temporary storage failure")
+
+    monkeypatch.setattr(documents_api, "enqueue_document_ingestion", defer_enqueue)
+    monkeypatch.setattr(ingest_service, "load_document", fail_to_load)
+    headers = await make_user()
+    uploaded = await upload(client, headers, "retry.txt", b"Retry me")
+    document_id = uploaded.json()["id"]
+    context = {
+        "sessionmaker": app.dependency_overrides[get_sessionmaker](),
+        "embedder": fake_embedder,
+        "qdrant": fake_qdrant,
+        "job_try": 1,
+    }
+
+    with pytest.raises(RuntimeError, match="temporary storage failure"):
+        await ingest_document_job(context, document_id)
+    assert (await client.get(f"/documents/{document_id}", headers=headers)).json()[
+        "status"
+    ] == "processing"
+
+    context["job_try"] = MAX_INGEST_ATTEMPTS
+    with pytest.raises(RuntimeError, match="temporary storage failure"):
+        await ingest_document_job(context, document_id)
+    failed = (await client.get(f"/documents/{document_id}", headers=headers)).json()
+    assert failed["status"] == "failed"
+    assert failed["error"] == "Processing failed after automatic retries"
+
+
+async def test_vector_upserts_are_idempotent(fake_qdrant, fake_embedder):
+    user_id = uuid.uuid4()
+    document_id = uuid.uuid4()
+    chunks = [Chunk(text="same chunk", chunk_index=0)]
+    vectors = await fake_embedder.embed_documents(["same chunk"])
+
+    await upsert_chunks(
+        fake_qdrant,
+        user_id=user_id,
+        document_id=document_id,
+        filename="notes.txt",
+        chunks=chunks,
+        vectors=vectors,
+    )
+    await upsert_chunks(
+        fake_qdrant,
+        user_id=user_id,
+        document_id=document_id,
+        filename="notes.txt",
+        chunks=chunks,
+        vectors=vectors,
+    )
+
+    assert await point_count(fake_qdrant, str(document_id)) == 1
+
+
+async def test_deleting_document_while_ingesting_cleans_up_vectors(
+    client, make_user, monkeypatch, fake_qdrant, fake_embedder
+):
+    async def defer_enqueue(queue, document_id):
+        return None
+
+    monkeypatch.setattr(documents_api, "enqueue_document_ingestion", defer_enqueue)
+    headers = await make_user()
+    uploaded = await upload(client, headers, "race.txt", b"Content during deletion")
+    document_id = uuid.UUID(uploaded.json()["id"])
+    context = {
+        "sessionmaker": app.dependency_overrides[get_sessionmaker](),
+        "embedder": fake_embedder,
+        "qdrant": fake_qdrant,
+        "job_try": 1,
+    }
+    original_load = ingest_service.load_document
+    load_started = asyncio.Event()
+    continue_ingestion = asyncio.Event()
+
+    async def pause_after_load(path):
+        data = await original_load(path)
+        load_started.set()
+        await continue_ingestion.wait()
+        return data
+
+    monkeypatch.setattr(ingest_service, "load_document", pause_after_load)
+    job = asyncio.create_task(ingest_document_job(context, str(document_id)))
+    await load_started.wait()
+
+    delete_chunks = documents_api.delete_document_chunks
+
+    async def delete_then_run_job(qdrant, deleted_document_id):
+        await delete_chunks(qdrant, deleted_document_id)
+        continue_ingestion.set()
+        await job
+
+    monkeypatch.setattr(documents_api, "delete_document_chunks", delete_then_run_job)
+    response = await client.delete(f"/documents/{document_id}", headers=headers)
+
+    assert response.status_code == 204
+    assert not document_path(document_id, "race.txt").exists()
+    assert await point_count(fake_qdrant, str(document_id)) == 0
+
+
 # ---------- ownership & delete ----------
  
  
@@ -125,17 +295,21 @@ async def test_documents_are_private(client, make_user):
     assert (await client.get("/documents", headers=bob)).json() == []
     assert (await client.get(f"/documents/{doc['id']}", headers=bob)).status_code == 404
     assert (await client.delete(f"/documents/{doc['id']}", headers=bob)).status_code == 404
+    assert (await client.post(f"/documents/{doc['id']}/retry", headers=bob)).status_code == 404
     assert len((await client.get("/documents", headers=alice)).json()) == 1
  
  
 async def test_delete_removes_row_and_vectors(client, make_user, fake_qdrant):
     h = await make_user()
     doc = await upload_ready(client, h, "orion.txt", ORION)
+    stored_path = document_path(uuid.UUID(doc["id"]), doc["filename"])
+    assert stored_path.exists()
     assert await point_count(fake_qdrant, doc["id"]) > 0
  
     r = await client.delete(f"/documents/{doc['id']}", headers=h)
  
     assert r.status_code == 204
+    assert not stored_path.exists()
     assert await point_count(fake_qdrant, doc["id"]) == 0
     assert (await client.get(f"/documents/{doc['id']}", headers=h)).status_code == 404
  

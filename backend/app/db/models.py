@@ -65,7 +65,9 @@ class Document(UUIDPKMixin, TimestampMixin, Base):
     filename: Mapped[str] = mapped_column(String(255))
     content_type: Mapped[str] = mapped_column(String(100))
     size_bytes: Mapped[int] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(20), server_default="processing")  # processing | ready | failed
+    status: Mapped[str] = mapped_column(
+        String(20), server_default="processing"
+    )  # processing | ready | failed | deleting
     chunk_count: Mapped[int] = mapped_column(Integer, server_default="0")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
